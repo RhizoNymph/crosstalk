@@ -1,0 +1,19 @@
+[invariant]
+id = "topology.drill-down.aligned-window"
+statement = "EdgeStore::transmissions, and so QueryApi::edge_transmissions, refuses a window whose start or end is not a bucket boundary with UnalignedWindow, as graph does, so a drill-down lists exactly what an edge of a graph over the same window counts."
+kind = "domain"
+property = "postcondition"
+requires = ["unit"]
+rationale = """
+The drill-down was documented as the graph's edge for the same window,
+but accepted windows the graph refuses, and over a window cut inside a
+bucket its rows could not be compared with any graph or with the
+watermark, which settles whole buckets. One rule for both reads removes
+the contradiction; a client already sends only aligned windows.
+"""
+
+[evidence]
+unit = "crosstalk_memory::topology::tests::graph::edge_transmissions_refuse_an_unaligned_window"
+
+[evidence-review]
+unit = { agent = "true", human = "false" }

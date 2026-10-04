@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::aggregates::node::{GraphNode, InvalidNodes, check_graph_nodes};
 use crate::aggregates::topic::TopicModelVersion;
 use crate::derived::flow::transmission::Route;
+use crate::derived::flow::verdict::Verdict;
 use crate::ids::{AgentId, TopicId, TransmissionId};
 use crate::paging::{EdgeTransmissionList, Page};
 use crate::support::{Share, TimeWindow, Timestamp};
@@ -413,6 +414,11 @@ impl EdgeSelector {
 
 /// One transmission counted into an edge. Sender, reader and route are the
 /// selector's. Holds no message content.
+///
+/// Every row is a confirmed transmission the edge store aggregated, so a
+/// row carries no state: it would be the same for every row. It carries
+/// the operator's verdict, which differs per row and which the drill-down
+/// shows beside each one without a `transmissions_by_id` call per page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub struct EdgeTransmission {
@@ -423,6 +429,11 @@ pub struct EdgeTransmission {
     pub matched_bytes: NonZeroU64,
     /// The topic under the page's `topic_version`; `None` for an outlier.
     pub topic: Option<TopicId>,
+    /// The transmission's current verdict as the edge store's copy holds it
+    /// when the page is read (`EdgeStore::judge`): `None` when never judged
+    /// or withdrawn. Never `FalseDetection` under
+    /// `FalseDetections::Exclude`, which leaves those rows out.
+    pub verdict: Option<Verdict>,
 }
 
 /// One page of the transmissions behind an edge, newest confirmation first.

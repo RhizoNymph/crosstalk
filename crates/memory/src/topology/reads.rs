@@ -297,6 +297,9 @@ impl<V: TopologyEnv> EdgeStore for InMemoryEdgeStore<V> {
         filter: &TopologyFilter,
         page: &PageRequest<EdgeTransmissionList>,
     ) -> Result<Watermarked<EdgeTransmissionPage>, EdgeQueryError> {
+        if !aligned(self.config.bucket_width, window) {
+            return Err(EdgeQueryError::UnalignedWindow);
+        }
         let mut state = lock(&self.state);
         let watermark = state.watermark;
         let binding = EdgeBinding {
@@ -330,6 +333,10 @@ impl<V: TopologyEnv> EdgeStore for InMemoryEdgeStore<V> {
                 confirmed_at: one.contribution.at,
                 matched_bytes: one.contribution.matched_bytes,
                 topic: one.contribution.classification.topic,
+                verdict: state
+                    .verdicts
+                    .get(&one.contribution.transmission)
+                    .and_then(|copy| copy.verdict),
             })
             .filter(|row| {
                 resume.is_none_or(|resume| {

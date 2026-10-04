@@ -1,0 +1,18 @@
+[invariant]
+id = "analysis.rule.unknown-version-not-current"
+statement = "AlertRuleStore::create and update refuse a watched-topic rule naming any version other than the current one, a version the catalog never had included, with TopicVersionNotCurrent naming the current version, before its topics are checked; UnknownTopics is only ever about topics of the current version."
+kind = "domain"
+property = "postcondition"
+requires = ["unit"]
+rationale = """
+A rule form built from a stale or mistyped version needs the version it
+should use, which TopicVersionNotCurrent carries; reporting its topics as
+unknown would send the operator to fix topics that may well exist under
+the current version.
+"""
+
+[evidence]
+unit = "crosstalk_memory::analysis::tests::alert_rules::a_rule_on_an_unknown_version_is_not_current"
+
+[evidence-review]
+unit = { agent = "true", human = "false" }

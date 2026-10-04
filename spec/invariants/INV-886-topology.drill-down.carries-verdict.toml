@@ -1,0 +1,19 @@
+[invariant]
+id = "topology.drill-down.carries-verdict"
+statement = "Each EdgeTransmission row carries its transmission's current verdict as the edge store's verdict copy holds it when the page is read (None when never judged or withdrawn), and under FalseDetections::Exclude no row is a FalseDetection."
+kind = "domain"
+property = "postcondition"
+requires = ["unit"]
+rationale = """
+Every drill-down row is a confirmed, aggregated transmission, so a state
+column would say the same thing on every row; the verdict differs per row
+and is what an operator triaging an edge needs beside each one. The edge
+store already holds the copy it subtracts false detections with, so the
+row costs no extra read and agrees with the Exclude view.
+"""
+
+[evidence]
+unit = "crosstalk_memory::topology::tests::graph::edge_transmission_rows_carry_the_current_verdict"
+
+[evidence-review]
+unit = { agent = "true", human = "false" }

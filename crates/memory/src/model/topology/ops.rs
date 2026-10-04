@@ -682,9 +682,10 @@ pub async fn play<S: EdgeSubject>(
             filter,
             size,
         } => {
+            // Drill-down windows are bucket-aligned, as graph windows are.
             let (Ok(edge), Some(window), Ok(size)) = (
                 EdgeSelector::new(agent(*from), agent(*to), route(*r)),
-                window(*start, start + length),
+                window(start - start % 10, (start + length).next_multiple_of(10)),
                 PageSize::new(*size),
             ) else {
                 return Ok(());

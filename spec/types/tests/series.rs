@@ -298,3 +298,20 @@ fn route_kind_of_each_route() {
     );
     assert_eq!(RouteKind::of(&Route::Unobserved), RouteKind::Unobserved);
 }
+
+/// `surface.channels.all-time-window`: "all time" is the widest window
+/// aligned to the width, from the epoch to the last boundary with a
+/// timestamp text.
+#[test]
+fn all_time_is_the_widest_aligned_window() {
+    for micros in [1, 7, 300_000_000, 86_400_000_000] {
+        let width = BucketWidth::from_micros(NonZeroU64::new(micros).expect("non-zero"));
+        let all = width.all_time().expect("narrower than all of time");
+        assert_eq!(all.start().as_micros(), 0);
+        assert!(width.is_boundary(all.end()));
+        assert!(all.end() <= crate::wire::time::MAX);
+        assert!(all.end().as_micros() + micros > crate::wire::time::MAX.as_micros());
+    }
+    let wider = BucketWidth::from_micros(NonZeroU64::MAX);
+    assert_eq!(wider.all_time(), None);
+}

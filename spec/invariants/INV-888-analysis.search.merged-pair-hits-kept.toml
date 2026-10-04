@@ -1,0 +1,19 @@
+[invariant]
+id = "analysis.search.merged-pair-hits-kept"
+statement = "SearchIndex::query returns a transmission whose sender and reader resolve to one canonical agent (two ids an operator merged) like any other hit, and the filter's agents select it through that agent, as projections sample it and topic sizes count it."
+kind = "domain"
+property = "postcondition"
+requires = ["unit"]
+rationale = """
+Search finds what was said, and the text was sent between two ids; an
+operator merging them later does not unsay it. Only the topology graph
+and the views counted from it drop such a transmission, because it is no
+edge between two agents. Leaving it unspecified let implementations
+disagree.
+"""
+
+[evidence]
+unit = "crosstalk_memory::analysis::tests::search::a_transmission_between_merged_ids_is_still_found"
+
+[evidence-review]
+unit = { agent = "true", human = "false" }

@@ -241,8 +241,10 @@ pub trait QueryApi {
     /// the channel page: a superseded id answers with its own record and its
     /// supersession (the UI's banner to the channel in force), not with the
     /// channel it resolves to. Counts are over `window` (all time when
-    /// `None`), as for a `channels` row, and an unaligned window is refused
-    /// as there. `None` for an unknown channel. The watermark is read from
+    /// `None`: [`BucketWidth::all_time`] of L7's width), as for a
+    /// `channels` row, and an unaligned window is refused as there.
+    ///
+    /// [`BucketWidth::all_time`]: crate::aggregates::series::BucketWidth::all_time `None` for an unknown channel. The watermark is read from
     /// L7 before the registry and the buckets.
     fn channel(
         &self,
@@ -264,8 +266,10 @@ pub trait QueryApi {
     /// ([`ChannelFilter::matches`]; superseded channels only when its origin
     /// filter asks for them), newest channel first, each as a
     /// [`ChannelRow`]. A row in force counts its writers and readers in
-    /// `filter.window` (all time when `None`) over itself and every channel
-    /// it superseded, exactly as
+    /// `filter.window` (all time when `None`: the graph and resource-use
+    /// reads take [`BucketWidth::all_time`] of L7's width, the window from
+    /// the epoch holding every bucket) over itself and every channel it
+    /// superseded, exactly as
     /// [`ChannelCounts::tally`](channels::ChannelCounts::tally) of a full
     /// `channel_resources` traversal of the same channel and window, and
     /// its transmissions as the topology graph counts them on it for that
@@ -277,6 +281,8 @@ pub trait QueryApi {
     /// changes which channels are listed, and the cursor binds it with the
     /// rest of the filter. The watermark is read from L7 before the registry
     /// and the buckets, as for `channel_resources`.
+    ///
+    /// [`BucketWidth::all_time`]: crate::aggregates::series::BucketWidth::all_time
     fn channels(
         &self,
         caller: &Caller,
@@ -514,8 +520,10 @@ pub trait QueryApi {
 
     /// View. The transmissions `topology` counts into one of its edges for
     /// the same window and filter (`EdgeStore::transmissions`): ids, times,
-    /// byte counts and topic ids, no content. Content is behind
-    /// `transmission`, `transmission_evidence` and `search`.
+    /// byte counts, topic ids and current verdicts, no content. Content is
+    /// behind `transmission`, `transmission_evidence` and `search`. An
+    /// unaligned window is `InvalidInput(UnalignedWindow)`, as for
+    /// `topology`.
     fn edge_transmissions(
         &self,
         caller: &Caller,

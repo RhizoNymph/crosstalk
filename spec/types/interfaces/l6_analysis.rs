@@ -266,7 +266,14 @@ pub struct SearchResults {
 
 pub trait SearchIndex {
     /// Hits on confirmed transmissions whose `Confirmed::at` lies in `window`
-    /// (when given) and that `filter` admits, a page at a time. The filter is
+    /// (when given) and that `filter` admits, a page at a time. A
+    /// transmission whose sender and reader now resolve to one canonical
+    /// agent (two ids an operator merged) is a hit like any other, as it is
+    /// a point of a projection and counted in topic sizes: search finds
+    /// what was said, and the text was sent between two ids; only the
+    /// topology graph and the views counted from it (series, totals, the
+    /// overview, channel and agent counts) drop it, since it is no edge
+    /// between two agents. The filter is
     /// applied before ranking, so every page holds admitted hits only and a
     /// full traversal lists every admitted hit once, in rank order. A hit's
     /// score depends only on the query, the embedding model and the
@@ -525,8 +532,10 @@ pub trait AlertTriage {
 ///
 /// A [`UserRule`] is resolved before it is stored: a watched-topic rule
 /// must name the topic-model version the alerts consumer last made current
-/// (`TopicVersionNotCurrent` otherwise) and topics that exist in it
-/// (`UnknownTopics`), and `None` takes the configured
+/// (`TopicVersionNotCurrent` otherwise, naming the current version, for any
+/// other version, one the catalog never had included: the version is
+/// checked first and the topics only under the current one) and topics
+/// that exist in it (`UnknownTopics`), and `None` takes the configured
 /// [`AlertRuleConfig::default_remap_threshold`]; a semantic query is
 /// embedded with the current model (`Embed` when that fails). Every sink
 /// must be configured (`UnknownSink`).

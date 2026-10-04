@@ -790,3 +790,107 @@ fn unaligned_windows_are_refused_by_every_graph_read() {
         );
     });
 }
+
+/// `topology.drill-down.aligned-window`: the drill-down refuses a window
+/// off bucket boundaries, as the graph whose edge it lists does.
+#[tokio::test]
+async fn edge_transmissions_refuse_an_unaligned_window() {
+    let mut world = world();
+    apply_all(&mut world, &[plain(1, 1, 2, Route::Unobserved, 20, 4)]).await;
+    let edge = EdgeSelector::new(agent(1), agent(2), Route::Unobserved).unwrap();
+    for unaligned in [window(5, 100), window(0, 105), window(3, 7)] {
+        assert_eq!(
+            world
+                .store
+                .transmissions(
+                    &edge,
+                    unaligned.unwrap(),
+                    &TopologyFilter::default(),
+                    &first_page(5)
+                )
+                .await,
+            Err(EdgeQueryError::UnalignedWindow)
+        );
+    }
+}
+
+/// `topology.drill-down.carries-verdict`: each row carries the store's
+/// copy of its transmission's current verdict, and `Exclude` leaves out the
+/// false detections.
+#[tokio::test]
+async fn edge_transmission_rows_carry_the_current_verdict() {
+    let mut world = world();
+    apply_all(
+        &mut world,
+        &[
+            plain(1, 1, 2, Route::Unobserved, 20, 4),
+            plain(2, 1, 2, Route::Unobserved, 21, 6),
+            plain(3, 1, 2, Route::Unobserved, 22, 1),
+        ],
+    )
+    .await;
+    for (n, verdict) in [(1, Verdict::Genuine), (2, Verdict::FalseDetection)] {
+        world
+            .store
+            .judge(transmission(n), Some(verdict), VerdictRevision::FIRST)
+            .await
+            .unwrap();
+    }
+    let edge = EdgeSelector::new(agent(1), agent(2), Route::Unobserved).unwrap();
+    assert_eq!(
+        drilled(&world, &edge, TopologyFilter::default()).await,
+        vec![
+            (transmission(3), None),
+            (transmission(2), Some(Verdict::FalseDetection)),
+            (transmission(1), Some(Verdict::Genuine)),
+        ]
+    );
+    let exclude = TopologyFilter {
+        false_detections: FalseDetections::Exclude,
+        ..TopologyFilter::default()
+    };
+    assert_eq!(
+        drilled(&world, &edge, exclude).await,
+        vec![
+            (transmission(3), None),
+            (transmission(1), Some(Verdict::Genuine))
+        ]
+    );
+    world
+        .store
+        .judge(
+            transmission(1),
+            None,
+            VerdictRevision::FIRST.next().unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        drilled(&world, &edge, TopologyFilter::default()).await,
+        vec![
+            (transmission(3), None),
+            (transmission(2), Some(Verdict::FalseDetection)),
+            (transmission(1), None),
+        ]
+    );
+}
+
+/// Each row of `edge`'s drill-down over all time: its transmission and
+/// verdict.
+async fn drilled(
+    world: &World,
+    edge: &EdgeSelector,
+    filter: TopologyFilter,
+) -> Vec<(crosstalk_spec::ids::TransmissionId, Option<Verdict>)> {
+    world
+        .store
+        .transmissions(edge, all(), &filter, &first_page(10))
+        .await
+        .unwrap()
+        .into_value()
+        .page
+        .items()
+        .iter()
+        .map(|row| (row.transmission, row.verdict))
+        .collect()
+}

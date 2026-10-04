@@ -571,3 +571,43 @@ async fn rules_list_builtins_first_then_user_rules_newest_first() {
     expected.extend(users.iter().rev().copied());
     assert_eq!(ids, expected);
 }
+
+/// `analysis.rule.unknown-version-not-current`: a watched-topic rule on a
+/// version the catalog never had is `TopicVersionNotCurrent`, naming the
+/// current version, before its topics are looked at; never
+/// `UnknownTopics`.
+#[tokio::test]
+async fn a_rule_on_an_unknown_version_is_not_current() {
+    let mut world = world();
+    let v1 = version_one(&mut world).await;
+    let unknown = TopicModelVersion(v1.0 + 40);
+    let refused = RuleError::TopicVersionNotCurrent {
+        requested: unknown,
+        current: v1,
+    };
+    assert_eq!(
+        world
+            .store
+            .create(
+                name("ghost"),
+                watch(unknown, &[9]),
+                vec![],
+                operator(1),
+                at(20)
+            )
+            .await,
+        Err(refused.clone())
+    );
+    let rule = world
+        .store
+        .create(name("ok"), watch(v1, &[1]), vec![], operator(1), at(20))
+        .await
+        .unwrap();
+    assert_eq!(
+        world
+            .store
+            .update(rule, name("ok"), watch(unknown, &[9]), vec![], operator(1))
+            .await,
+        Err(refused)
+    );
+}

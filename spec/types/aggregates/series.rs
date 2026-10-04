@@ -56,6 +56,18 @@ impl BucketWidth {
     pub fn is_boundary(self, at: Timestamp) -> bool {
         at.as_micros().is_multiple_of(self.0.get())
     }
+
+    /// All time, as a window aligned to this width: from the Unix epoch to
+    /// the last boundary that has a timestamp text (at or before
+    /// 9999-12-31T23:59:59.999999Z), so every bucket that can hold data is
+    /// in it. What `window: None` means wherever a count is defined as a
+    /// graph's over a window (`QueryApi::channel` and `channels`). `None`
+    /// only for a width wider than that whole span.
+    pub fn all_time(self) -> Option<TimeWindow> {
+        let last = crate::wire::time::MAX.as_micros();
+        let end = last - last % self.0;
+        TimeWindow::new(Timestamp::from_micros(0), Timestamp::from_micros(end)).ok()
+    }
 }
 
 /// The width of one series point: a whole number of buckets, so every point

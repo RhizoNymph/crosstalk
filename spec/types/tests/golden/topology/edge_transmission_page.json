@@ -3,7 +3,7 @@
     "at": "2026-10-04T12:58:00.000000Z",
     "bucket_width": 60000000
   },
-  "revision": "5b8a63ea4fd2f0c280ee8a535cfcf88002177684955f345a4269e0dcd134302b",
+  "revision": "b55edb8656d69d22defa0471ab22310be2b1a796436d0c0414cda1efe2ff58c5",
   "value": {
     "topic_version": 3,
     "page": {
@@ -12,13 +12,15 @@
           "transmission": "01J9Z3N4P5Q6R7S8T9V0W1X2Y3",
           "confirmed_at": "2026-10-04T12:41:30.250000Z",
           "matched_bytes": 512,
-          "topic": "01J9Z3R7S8T9V0W1X2Y3Z4A5B6"
+          "topic": "01J9Z3R7S8T9V0W1X2Y3Z4A5B6",
+          "verdict": "genuine"
         },
         {
           "transmission": "01J9Z3M2C5D6E7F8G9H0J1K2M3",
           "confirmed_at": "2026-10-04T12:20:02.000001Z",
           "matched_bytes": 400,
-          "topic": null
+          "topic": null,
+          "verdict": "false_detection"
         }
       ],
       "next": "ZWRnZS0wMUo5WjNLOA"

@@ -920,3 +920,56 @@ async fn an_extension_samples_its_range_without_what_was_placed() {
         }))
     );
 }
+
+/// `analysis.search.merged-pair-hits-kept`: a transmission between two ids
+/// an operator merged into one agent is still a hit, filtered by that
+/// agent like any other.
+#[tokio::test]
+async fn a_transmission_between_merged_ids_is_still_found() {
+    let mut world = world();
+    world
+        .index
+        .index(doc(
+            1,
+            1,
+            3,
+            Route::Unobserved,
+            10,
+            "deploy the wiki",
+            [1.0, 0.0, 0.0],
+        ))
+        .await
+        .unwrap();
+    world
+        .index
+        .index(doc(
+            2,
+            1,
+            2,
+            Route::Unobserved,
+            11,
+            "deploy the wiki",
+            [1.0, 0.0, 0.0],
+        ))
+        .await
+        .unwrap();
+    world.directory.merge(agent(3), agent(1)).unwrap();
+    let every = traverse(
+        &world.index,
+        &text("wiki"),
+        None,
+        &TopologyFilter::default(),
+        5,
+    )
+    .await
+    .unwrap();
+    assert_eq!(ids(&every), vec![2, 1]);
+    let by_agent = TopologyFilter {
+        agents: vec![agent(3)],
+        ..TopologyFilter::default()
+    };
+    let merged = traverse(&world.index, &text("wiki"), None, &by_agent, 5)
+        .await
+        .unwrap();
+    assert_eq!(ids(&merged), vec![2, 1]);
+}

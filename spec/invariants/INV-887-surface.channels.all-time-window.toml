@@ -1,0 +1,18 @@
+[invariant]
+id = "surface.channels.all-time-window"
+statement = "A channel row read with no window (QueryApi::channel with window None, channels with filter.window None) counts over BucketWidth::all_time of L7's bucket width: the aligned window from the Unix epoch to the last boundary with a timestamp text, which holds every bucket that can hold data."
+kind = "domain"
+property = "postcondition"
+requires = ["unit"]
+rationale = """
+A row's transmissions are defined as the topology graph's over the same
+window, and a graph needs an aligned window, so "all time" must be one.
+Fixing it to a window independent of the clock keeps an all-time row
+reproducible and makes it agree with a graph over that window.
+"""
+
+[evidence]
+unit = "crosstalk_spec::tests::series::all_time_is_the_widest_aligned_window"
+
+[evidence-review]
+unit = { agent = "true", human = "false" }

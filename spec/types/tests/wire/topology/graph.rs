@@ -17,6 +17,7 @@ use crate::aggregates::edge::{
 use crate::aggregates::node::{CanonicalOriginKind, CanonicalStateKind};
 use crate::aggregates::watermark::Watermarked;
 use crate::derived::flow::transmission::Route;
+use crate::derived::flow::verdict::Verdict;
 use crate::ids::TransmissionId;
 use crate::paging::{Cursor, EdgeTransmissionList, Page, PageSize};
 use crate::support::{NonEmpty, TimeWindow};
@@ -130,13 +131,24 @@ fn edge_transmission_page_goldens() {
         confirmed_at: ts(at),
         matched_bytes: n(bytes),
         topic: in_topic.then(topic),
+        verdict: None,
+    };
+    let judged = |row: EdgeTransmission, verdict: Verdict| EdgeTransmission {
+        verdict: Some(verdict),
+        ..row
     };
     let size = PageSize::new(2).expect("a valid size");
     let next: Cursor<EdgeTransmissionList> =
         Cursor::from_token("ZWRnZS0wMUo5WjNLOA".into()).expect("URL-safe base64");
     let first = NonEmpty::from_vec(vec![
-        row(ULID_C, "2026-10-04T12:41:30.250000Z", 512, true),
-        row(ULID_B, "2026-10-04T12:20:02.000001Z", 400, false),
+        judged(
+            row(ULID_C, "2026-10-04T12:41:30.250000Z", 512, true),
+            Verdict::Genuine,
+        ),
+        judged(
+            row(ULID_B, "2026-10-04T12:20:02.000001Z", 400, false),
+            Verdict::FalseDetection,
+        ),
     ])
     .expect("two rows");
     let more = EdgeTransmissionPage {

@@ -352,11 +352,14 @@ pub trait EdgeStore {
 
     /// The applied contributions behind one edge: those `graph` counts into
     /// the edge (`from`, `to`, `route`) for the same window and filter, one
-    /// row per transmission, newest `Confirmed::at` first. Served from the
-    /// stored contributions, so the window need not be bucket-aligned. The
-    /// first page resolves the filter's topic version and its cursor pins
-    /// it; if that version's contributions are dropped mid-traversal, the
-    /// next page fails with `Version(NotRetained)`. Each page carries the
+    /// row per transmission, newest `Confirmed::at` first, each with the
+    /// store's copy of its current verdict. The window must be
+    /// bucket-aligned, as for `graph` (`UnalignedWindow` otherwise), so a
+    /// drill-down lists exactly what an edge of a graph over the same
+    /// window counts and its watermark settles whole buckets. The first
+    /// page resolves the filter's topic version and its cursor pins it; if
+    /// that version's contributions are dropped mid-traversal, the next
+    /// page fails with `Version(NotRetained)`. Each page carries the
     /// watermark read before it.
     fn transmissions(
         &self,
