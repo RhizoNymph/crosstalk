@@ -113,7 +113,7 @@ pub async fn graph(world: &World, window: TimeWindow, filter: &TopologyFilter) -
         .graph(window, Weighting::Transmissions, filter)
         .await
         .unwrap()
-        .value
+        .into_value()
 }
 
 /// `(from, to, transmissions, bytes)` per edge, routes left out.

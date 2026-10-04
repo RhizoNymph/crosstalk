@@ -199,18 +199,12 @@ fn topic_sizes_golden_over_a_window_and_all_time() {
     assert_golden(
         AREA,
         "topic_sizes_window",
-        &Watermarked {
-            watermark,
-            value: sizes(Some(window)),
-        },
+        &Watermarked::new(watermark, sizes(Some(window))).expect("a response with JSON"),
     );
     assert_golden(
         AREA,
         "topic_sizes_all_time",
-        &Watermarked {
-            watermark,
-            value: sizes(None),
-        },
+        &Watermarked::new(watermark, sizes(None)).expect("a response with JSON"),
     );
 }
 

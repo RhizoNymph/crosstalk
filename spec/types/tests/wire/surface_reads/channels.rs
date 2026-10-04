@@ -185,10 +185,7 @@ fn channel_responses_golden() {
     assert_golden(
         AREA,
         "channel_found",
-        &Some(Watermarked {
-            watermark: watermark(),
-            value: row_in_force(),
-        }),
+        &Some(Watermarked::new(watermark(), row_in_force()).expect("a response with JSON")),
     );
     assert_golden(AREA, "channel_unknown", &None::<Watermarked<ChannelRow>>);
     let next: Cursor<ChannelList> =
@@ -202,10 +199,7 @@ fn channel_responses_golden() {
     assert_golden(
         AREA,
         "channels_page",
-        &Watermarked {
-            watermark: watermark(),
-            value: page,
-        },
+        &Watermarked::new(watermark(), page).expect("a response with JSON"),
     );
 }
 

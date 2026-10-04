@@ -106,10 +106,8 @@ fn series_goldens_in_every_grouping() {
         assert_golden(
             AREA,
             name,
-            &Watermarked {
-                watermark: watermark(ts("2026-10-04T12:58:00.000000Z")),
-                value: series(groups),
-            },
+            &Watermarked::new(watermark(ts("2026-10-04T12:58:00.000000Z")), series(groups))
+                .expect("a response with JSON"),
         );
     }
 }

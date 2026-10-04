@@ -278,13 +278,13 @@ async fn weighting_changes_only_shares() {
         .graph(all(), Weighting::Transmissions, &TopologyFilter::default())
         .await
         .unwrap()
-        .value;
+        .into_value();
     let weighed = world
         .store
         .graph(all(), Weighting::MatchedBytes, &TopologyFilter::default())
         .await
         .unwrap()
-        .value;
+        .into_value();
     assert_eq!(edge_counts(&counted), edge_counts(&weighed));
     let shares = |graph: &TopologyGraph| {
         graph
@@ -392,14 +392,14 @@ async fn totals_match_graph() {
         .totals(all(), &TopologyFilter::default())
         .await
         .unwrap()
-        .value;
+        .into_value();
     for weighting in [Weighting::Transmissions, Weighting::MatchedBytes] {
         let graph = world
             .store
             .graph(all(), weighting, &TopologyFilter::default())
             .await
             .unwrap()
-            .value;
+            .into_value();
         assert_eq!(totals, EdgeTotals::of(&graph));
     }
     assert_eq!(totals.transmissions, 3);
@@ -425,7 +425,7 @@ async fn agent_traffic_counts_node_transmissions() {
         .agent_traffic(all(), &[agent(3), agent(2), agent(8)])
         .await
         .unwrap()
-        .value;
+        .into_value();
     assert_eq!(
         traffic.get(&agent(3)),
         Some(&AgentTraffic {
@@ -554,7 +554,7 @@ async fn edge_transmissions_match_graph() {
             )
             .await
             .unwrap()
-            .value;
+            .into_value();
         assert_eq!(page.topic_version, TopicModelVersion(0));
         let (items, next) = page.page.into_parts();
         rows.extend(items.iter().map(|row| (row.transmission, row.confirmed_at)));
@@ -601,7 +601,7 @@ async fn edge_transmission_pages_keep_version_across_activation() {
         .transmissions(&edge, all(), &TopologyFilter::default(), &first_page(1))
         .await
         .unwrap()
-        .value;
+        .into_value();
     assert_eq!(first.topic_version, TopicModelVersion(0));
     let refits: Vec<_> = original
         .iter()
@@ -627,7 +627,7 @@ async fn edge_transmission_pages_keep_version_across_activation() {
         .transmissions(&edge, all(), &TopologyFilter::default(), &request)
         .await
         .unwrap()
-        .value;
+        .into_value();
     assert_eq!(second.topic_version, TopicModelVersion(0));
     assert_eq!(second.page.items()[0].topic, None);
     // Another edge with the same cursor is an invalid cursor.
@@ -662,7 +662,7 @@ async fn edge_transmission_pages_keep_version_across_activation() {
         .transmissions(&edge, all(), &TopologyFilter::default(), &first_page(5))
         .await
         .unwrap()
-        .value;
+        .into_value();
     assert_eq!(current.topic_version, v1);
     assert!(current.page.items().iter().all(|row| row.topic.is_some()));
     let pinned = TopologyFilter {
@@ -726,7 +726,7 @@ async fn channel_topology_counts_unread_writes() {
         .channel_topology(all(), Weighting::Transmissions, &TopologyFilter::default())
         .await
         .unwrap()
-        .value;
+        .into_value();
     let accesses: Vec<_> = bipartite
         .accesses()
         .iter()
@@ -765,7 +765,7 @@ async fn channel_topology_counts_unread_writes() {
         .channel_topology(all(), Weighting::Transmissions, &writes_only)
         .await
         .unwrap()
-        .value;
+        .into_value();
     assert!(none.accesses().is_empty());
 }
 

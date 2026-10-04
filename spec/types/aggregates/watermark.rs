@@ -50,7 +50,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::aggregates::series::BucketWidth;
 use crate::derived::flow::timing::{CorrelationTiming, sub};
-use crate::support::{TimeWindow, Timestamp};
+use crate::support::{Blake3, TimeWindow, Timestamp};
+use crate::wire::Rejected;
 
 pub use crate::support::Watermark;
 
@@ -93,12 +94,148 @@ impl Watermark {
     }
 }
 
-/// An aggregate response and the watermark in effect when its read began.
-/// Every part of `value` before `watermark` is final in the sense of the
-/// module docs. On the wire, `{"watermark": "<timestamp>", "value": ..}`.
+/// An aggregate response, the watermark in effect when its read began,
+/// and the response's revision. Every part of `value` before `watermark` is
+/// final in the sense of the module docs.
+///
+/// Built only through [`Watermarked::new`], which computes the revision
+/// from the watermark and the value ([`DataRevision::of`]), so a revision
+/// always belongs to its value; decoding recomputes it and refuses a
+/// mismatch. On the wire, `{"watermark": .., "revision": "<64 hex>",
+/// "value": ..}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[serde(
+    rename_all = "snake_case",
+    try_from = "RawWatermarked<T>",
+    bound(
+        serialize = "T: Serialize",
+        deserialize = "T: Serialize + Deserialize<'de>"
+    )
+)]
 pub struct Watermarked<T> {
-    pub watermark: Watermark,
-    pub value: T,
+    watermark: Watermark,
+    revision: DataRevision,
+    value: T,
+}
+
+/// [`Watermarked`]'s fields, decoded before the revision is checked.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+struct RawWatermarked<T> {
+    watermark: Watermark,
+    revision: DataRevision,
+    value: T,
+}
+
+/// Why a decoded response is not a [`Watermarked`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InvalidWatermarked {
+    /// The revision is not the one its watermark and value give.
+    RevisionMismatch {
+        sent: DataRevision,
+        computed: DataRevision,
+    },
+    Unrevisable(Unrevisable),
+}
+
+impl<T: Serialize> TryFrom<RawWatermarked<T>> for Watermarked<T> {
+    type Error = Rejected<InvalidWatermarked>;
+
+    fn try_from(raw: RawWatermarked<T>) -> Result<Self, Self::Error> {
+        let reject = |error| Rejected::new("watermarked response", error);
+        let checked = Self::new(raw.watermark, raw.value)
+            .map_err(|error| reject(InvalidWatermarked::Unrevisable(error)))?;
+        if checked.revision != raw.revision {
+            return Err(reject(InvalidWatermarked::RevisionMismatch {
+                sent: raw.revision,
+                computed: checked.revision,
+            }));
+        }
+        Ok(checked)
+    }
+}
+
+impl<T: Serialize> Watermarked<T> {
+    /// `value` read under `watermark`, with its revision. Fails only for a
+    /// value with no JSON (a timestamp past year 9999), which no response
+    /// can carry anyway.
+    pub fn new(watermark: Watermark, value: T) -> Result<Self, Unrevisable> {
+        let revision = DataRevision::of(watermark, &value)?;
+        Ok(Self {
+            watermark,
+            revision,
+            value,
+        })
+    }
+}
+
+impl<T> Watermarked<T> {
+    /// The watermark read before the value.
+    pub fn watermark(&self) -> Watermark {
+        self.watermark
+    }
+
+    /// The response's revision ([`DataRevision`]).
+    pub fn revision(&self) -> DataRevision {
+        self.revision
+    }
+
+    pub fn value(&self) -> &T {
+        &self.value
+    }
+
+    pub fn into_value(self) -> T {
+        self.value
+    }
+
+    /// The watermark and the value; the revision is derived from them.
+    pub fn into_parts(self) -> (Watermark, T) {
+        (self.watermark, self.value)
+    }
+}
+
+/// A response's revision: the BLAKE3 of its watermark and value as the
+/// compact JSON object `{"watermark": .., "value": ..}` (keys in that
+/// order, `serde_json::to_vec`), the [`Watermarked`] encoding without the
+/// revision. Equal exactly when the two responses' watermarks and values
+/// are equal (BLAKE3 collisions aside), whichever request produced them,
+/// so a client caches a response under it and an HTTP server answers a
+/// conditional request (`If-None-Match`) with `304 Not Modified` when the
+/// revision is the one the client holds. A client can recompute it from
+/// the body it received.
+///
+/// A digest of the content, not a sequence: a server still computes the
+/// response to compare revisions, and two reads equal in content have the
+/// same revision even across restarts. A page's next cursor is part of its
+/// value, so two pages whose cursors differ in text differ in revision.
+///
+/// On the wire, 64 lower-case hex digits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct DataRevision(Blake3);
+
+/// A value with no JSON, so no revision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unrevisable {
+    pub reason: String,
+}
+
+impl DataRevision {
+    /// The revision of `value` read under `watermark`.
+    pub fn of<T: Serialize>(watermark: Watermark, value: &T) -> Result<Self, Unrevisable> {
+        #[derive(Serialize)]
+        struct Revised<'a, T> {
+            watermark: Watermark,
+            value: &'a T,
+        }
+        serde_json::to_vec(&Revised { watermark, value })
+            .map(|bytes| Self(Blake3::of(&bytes)))
+            .map_err(|error| Unrevisable {
+                reason: error.to_string(),
+            })
+    }
+
+    pub fn digest(self) -> Blake3 {
+        self.0
+    }
 }

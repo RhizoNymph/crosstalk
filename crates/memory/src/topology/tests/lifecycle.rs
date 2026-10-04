@@ -323,7 +323,7 @@ async fn advance_watermark_exposes_settled() {
         .graph(all(), Weighting::Transmissions, &TopologyFilter::default())
         .await
         .unwrap();
-    assert_eq!(read.watermark, wm(110));
+    assert_eq!(read.watermark(), wm(110));
 }
 
 #[tokio::test]

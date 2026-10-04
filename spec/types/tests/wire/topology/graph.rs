@@ -43,10 +43,8 @@ fn topology_graph_goldens() {
     assert_golden(
         AREA,
         "topology_graph",
-        &Watermarked {
-            watermark: watermark(ts("2026-10-04T12:58:00.000000Z")),
-            value: graph(),
-        },
+        &Watermarked::new(watermark(ts("2026-10-04T12:58:00.000000Z")), graph())
+            .expect("a response with JSON"),
     );
     let quiet = TopologyGraph::new(TopologyGraphParts {
         weighting: Weighting::MatchedBytes,
@@ -148,10 +146,8 @@ fn edge_transmission_page_goldens() {
     assert_golden(
         AREA,
         "edge_transmission_page",
-        &Watermarked {
-            watermark: watermark(ts("2026-10-04T12:58:00.000000Z")),
-            value: more,
-        },
+        &Watermarked::new(watermark(ts("2026-10-04T12:58:00.000000Z")), more)
+            .expect("a response with JSON"),
     );
     let last = EdgeTransmissionPage {
         topic_version: version(),

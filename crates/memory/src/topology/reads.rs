@@ -16,7 +16,9 @@ use crosstalk_spec::aggregates::series::{
     BucketWidth, Series, SeriesEdge, SeriesGrid, SeriesGrouping, SeriesGroups, TopologySeries,
 };
 use crosstalk_spec::aggregates::topic::TopicModelVersion;
-use crosstalk_spec::aggregates::watermark::{PipelineFrontier, Watermark, Watermarked};
+use crosstalk_spec::aggregates::watermark::{
+    PipelineFrontier, Unrevisable, Watermark, Watermarked,
+};
 use crosstalk_spec::derived::flow::transmission::Route;
 use crosstalk_spec::derived::flow::verdict::{Observed, Verdict, VerdictRevision};
 use crosstalk_spec::ids::{AgentId, TopicId, TransmissionId};
@@ -38,6 +40,11 @@ fn store_error(reason: impl Into<String>) -> EdgeQueryError {
     EdgeQueryError::Store {
         reason: reason.into(),
     }
+}
+
+/// A response with no JSON has no revision; no stored value is one.
+fn unrevisable(error: Unrevisable) -> EdgeQueryError {
+    store_error(format!("a response with no revision: {}", error.reason))
 }
 
 /// Whether both ends of `window` are bucket boundaries.
@@ -84,7 +91,7 @@ impl<V: TopologyEnv> InMemoryEdgeStore<V> {
         let watermark = state.watermark;
         let version = resolve_version(&state, &self.env, filter)?;
         let value = self.graph_in(&state, version, window, weighting, filter)?;
-        Ok(Watermarked { watermark, value })
+        Watermarked::new(watermark, value).map_err(unrevisable)
     }
 }
 
@@ -235,10 +242,7 @@ impl<V: TopologyEnv> EdgeStore for InMemoryEdgeStore<V> {
         filter: &TopologyFilter,
     ) -> Result<Watermarked<EdgeTotals>, EdgeQueryError> {
         let graph = self.read_graph(window, Weighting::Transmissions, filter)?;
-        Ok(Watermarked {
-            watermark: graph.watermark,
-            value: EdgeTotals::of(&graph.value),
-        })
+        Watermarked::new(graph.watermark(), EdgeTotals::of(graph.value())).map_err(unrevisable)
     }
 
     async fn channel_topology(
@@ -279,7 +283,7 @@ impl<V: TopologyEnv> EdgeStore for InMemoryEdgeStore<V> {
             transmissions,
         })
         .map_err(|error| store_error(format!("built an invalid channel graph: {error:?}")))?;
-        Ok(Watermarked { watermark, value })
+        Watermarked::new(watermark, value).map_err(unrevisable)
     }
 
     async fn transmissions(
@@ -341,13 +345,14 @@ impl<V: TopologyEnv> EdgeStore for InMemoryEdgeStore<V> {
             }
         })
         .map_err(|error| store_error(error.to_string()))?;
-        Ok(Watermarked {
+        Watermarked::new(
             watermark,
-            value: EdgeTransmissionPage {
+            EdgeTransmissionPage {
                 topic_version: version,
                 page,
             },
-        })
+        )
+        .map_err(unrevisable)
     }
 
     async fn agent_traffic(
@@ -358,7 +363,7 @@ impl<V: TopologyEnv> EdgeStore for InMemoryEdgeStore<V> {
         let graph =
             self.read_graph(window, Weighting::Transmissions, &TopologyFilter::default())?;
         let counts: BTreeMap<AgentId, AgentTraffic> = graph
-            .value
+            .value()
             .nodes()
             .iter()
             .filter_map(|node| match node {
@@ -379,10 +384,7 @@ impl<V: TopologyEnv> EdgeStore for InMemoryEdgeStore<V> {
                 (*listed, counts.get(&canonical).copied().unwrap_or_default())
             })
             .collect();
-        Ok(Watermarked {
-            watermark: graph.watermark,
-            value,
-        })
+        Watermarked::new(graph.watermark(), value).map_err(unrevisable)
     }
 
     fn bucket_width(&self) -> BucketWidth {
@@ -410,6 +412,6 @@ impl<V: TopologyEnv> EdgeStore for InMemoryEdgeStore<V> {
         let groups = series_groups(&counted, grid, weighting, grouping);
         let value = TopologySeries::new(grid, weighting, version, groups)
             .map_err(|error| store_error(format!("built an invalid series: {error:?}")))?;
-        Ok(Watermarked { watermark, value })
+        Watermarked::new(watermark, value).map_err(unrevisable)
     }
 }

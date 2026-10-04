@@ -220,10 +220,8 @@ fn agent_rows_golden() {
     assert_golden(
         AREA,
         "agent_rows_page",
-        &Watermarked {
-            watermark: watermark(ts("2026-10-04T12:58:00.000000Z")),
-            value: page,
-        },
+        &Watermarked::new(watermark(ts("2026-10-04T12:58:00.000000Z")), page)
+            .expect("a response with JSON"),
     );
 }
 
@@ -248,10 +246,10 @@ fn agent_detail_goldens() {
         assert_golden(
             AREA,
             name(lookup),
-            &Some(Watermarked {
-                watermark: watermark(ts("2026-10-04T12:58:00.000000Z")),
-                value: detail,
-            }),
+            &Some(
+                Watermarked::new(watermark(ts("2026-10-04T12:58:00.000000Z")), detail)
+                    .expect("a response with JSON"),
+            ),
         );
     }
     assert_golden(AREA, "agent_unknown", &None::<Watermarked<AgentDetail>>);
@@ -298,12 +296,10 @@ fn agent_traffic_golden() {
             },
         ),
     ]);
-    let watermarked = Watermarked {
-        watermark: watermark(ts("2026-10-04T12:58:00.000000Z")),
-        value: map,
-    };
+    let watermarked = Watermarked::new(watermark(ts("2026-10-04T12:58:00.000000Z")), map)
+        .expect("a response with JSON");
     assert_golden(AREA, "agent_traffic", &watermarked);
-    let encoded = serde_json::to_value(&watermarked.value).unwrap_or(Value::Null);
+    let encoded = serde_json::to_value(watermarked.value()).unwrap_or(Value::Null);
     let keys: Vec<&String> = encoded
         .as_object()
         .map(|map| map.keys().collect())

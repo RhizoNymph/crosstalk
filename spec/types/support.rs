@@ -755,7 +755,7 @@ impl Watermark {
     pub fn floor(at: Timestamp, bucket_width: BucketWidth) -> Self {
         let micros = at.as_micros();
         Self {
-            at: Timestamp::from_micros(micros - micros % bucket_width.as_micros().get()),
+            at: Timestamp::from_micros(micros - micros % bucket_width.as_micros()),
             bucket_width,
         }
     }

@@ -63,10 +63,8 @@ fn support_goldens() {
     assert_golden(
         AREA,
         "watermarked",
-        &Watermarked {
-            watermark: watermark(ts("2026-10-04T12:00:00.000000Z")),
-            value: 42u64,
-        },
+        &Watermarked::new(watermark(ts("2026-10-04T12:00:00.000000Z")), 42u64)
+            .expect("a response with JSON"),
     );
 }
 
@@ -182,4 +180,22 @@ fn a_watermark_off_its_bucket_boundary_does_not_decode() {
         r#"{"at": "2026-10-04T12:00:00.000000Z", "bucket_width": 0}"#,
         "invalid value",
     );
+}
+
+/// `surface.watermarked.revision-of-content`: a decoded response's revision
+/// is recomputed from its watermark and value, and one that does not match
+/// is refused.
+#[test]
+fn a_watermarked_response_with_another_revision_does_not_decode() {
+    let response = Watermarked::new(watermark(ts("2026-10-04T12:00:00.000000Z")), 42u64)
+        .expect("a response with JSON");
+    let mut json = serde_json::to_value(&response).expect("encodes");
+    assert_eq!(
+        json["revision"],
+        serde_json::Value::String(response.revision().digest().to_hex())
+    );
+    json["value"] = serde_json::json!(43);
+    assert_rejected::<Watermarked<u64>>(&json.to_string(), "RevisionMismatch");
+    json["revision"] = serde_json::json!("not hex");
+    assert_rejected::<Watermarked<u64>>(&json.to_string(), "BLAKE3 hex");
 }

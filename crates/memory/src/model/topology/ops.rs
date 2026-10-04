@@ -257,7 +257,7 @@ fn share_key(share: f64) -> i64 {
 
 fn graph_view(read: &Watermarked<TopologyGraph>) -> GraphView {
     let mut edges: Vec<_> = read
-        .value
+        .value()
         .edges()
         .iter()
         .map(|edge| {
@@ -273,10 +273,10 @@ fn graph_view(read: &Watermarked<TopologyGraph>) -> GraphView {
         .collect();
     edges.sort();
     GraphView {
-        watermark: read.watermark,
-        version: read.value.topic_version(),
+        watermark: read.watermark(),
+        version: read.value().topic_version(),
         edges,
-        nodes: node_keys(read.value.nodes()),
+        nodes: node_keys(read.value().nodes()),
     }
 }
 
@@ -287,7 +287,7 @@ fn node_keys(nodes: &[GraphNode]) -> Vec<String> {
 }
 
 fn series_view(read: &Watermarked<TopologySeries>) -> (Watermark, TopicModelVersion, Vec<String>) {
-    let mut groups: Vec<String> = match read.value.groups() {
+    let mut groups: Vec<String> = match read.value().groups() {
         SeriesGroups::Total(values) => vec![format!("{values:?}")],
         SeriesGroups::ByTopic(series) => series.iter().map(|one| format!("{one:?}")).collect(),
         SeriesGroups::ByRouteKind(series) => series
@@ -310,7 +310,7 @@ fn series_view(read: &Watermarked<TopologySeries>) -> (Watermark, TopicModelVers
             .collect(),
     };
     groups.sort();
-    (read.watermark, read.value.topic_version(), groups)
+    (read.watermark(), read.value().topic_version(), groups)
 }
 
 type Drilled = (
@@ -331,10 +331,12 @@ async fn drill<S: EdgeStore>(
         match store.transmissions(edge, window, filter, &request).await {
             Err(error) => return (pages, Some(error)),
             Ok(read) => {
-                let version = read.value.topic_version;
-                let (items, next) = read.value.page.into_parts();
+                let watermark = read.watermark();
+                let value = read.into_value();
+                let version = value.topic_version;
+                let (items, next) = value.page.into_parts();
                 pages.push((
-                    read.watermark,
+                    watermark,
                     version,
                     items.iter().map(|row| format!("{row:?}")).collect(),
                     next.is_some(),
@@ -587,7 +589,7 @@ pub async fn play<S: EdgeSubject>(
                 &ours.as_ref().map(graph_view),
             )?;
             if let Ok(read) = &theirs {
-                check_graph(step, &read.value, ledger, &outside.directory, &filter)?;
+                check_graph(step, read.value(), ledger, &outside.directory, &filter)?;
             }
         }
         EdgeOp::Totals {
@@ -617,14 +619,14 @@ pub async fn play<S: EdgeSubject>(
             let filter = filter.build();
             let view = |read: &Watermarked<crosstalk_spec::aggregates::access::BipartiteGraph>| {
                 let mut accesses: Vec<String> = read
-                    .value
+                    .value()
                     .accesses()
                     .iter()
                     .map(|one| format!("{one:?}"))
                     .collect();
                 accesses.sort();
                 let mut edges: Vec<String> = read
-                    .value
+                    .value()
                     .transmissions()
                     .iter()
                     .map(|edge| {
@@ -642,11 +644,11 @@ pub async fn play<S: EdgeSubject>(
                     .collect();
                 edges.sort();
                 (
-                    read.watermark,
-                    read.value.topic_version(),
+                    read.watermark(),
+                    read.value().topic_version(),
                     accesses,
                     edges,
-                    node_keys(read.value.nodes()),
+                    node_keys(read.value().nodes()),
                 )
             };
             let theirs = subject
@@ -743,15 +745,19 @@ pub async fn play<S: EdgeSubject>(
                     .graph(grid.window(), weighting(*bytes), &filter)
                     .await;
                 if let Ok(graph) = graph
-                    && graph.value.topic_version() == series.value.topic_version()
+                    && graph.value().topic_version() == series.value().topic_version()
                 {
-                    holds(step, graph.value.total() == series.value.total(), || {
-                        format!(
-                            "series total {} but graph total {}",
-                            series.value.total(),
-                            graph.value.total()
-                        )
-                    })?;
+                    holds(
+                        step,
+                        graph.value().total() == series.value().total(),
+                        || {
+                            format!(
+                                "series total {} but graph total {}",
+                                series.value().total(),
+                                graph.value().total()
+                            )
+                        },
+                    )?;
                 }
             }
         }

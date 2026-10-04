@@ -92,10 +92,8 @@ fn channel_topology_goldens() {
     assert_golden(
         AREA,
         "bipartite_graph",
-        &Watermarked {
-            watermark: watermark(ts("2026-10-04T12:58:00.000000Z")),
-            value: graph(),
-        },
+        &Watermarked::new(watermark(ts("2026-10-04T12:58:00.000000Z")), graph())
+            .expect("a response with JSON"),
     );
     // A write nobody has read yet: an access edge, no transmission.
     let unread = BipartiteParts {
@@ -220,10 +218,8 @@ fn channel_resources_golden() {
     assert_golden(
         AREA,
         "resource_use_page",
-        &Watermarked {
-            watermark: watermark(ts("2026-10-04T12:58:00.000000Z")),
-            value: page,
-        },
+        &Watermarked::new(watermark(ts("2026-10-04T12:58:00.000000Z")), page)
+            .expect("a response with JSON"),
     );
 }
 

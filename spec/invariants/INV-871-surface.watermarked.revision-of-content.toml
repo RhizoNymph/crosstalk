@@ -1,0 +1,24 @@
+[invariant]
+id = "surface.watermarked.revision-of-content"
+statement = "Every Watermarked response carries a DataRevision that is the BLAKE3 of its watermark and value as the compact JSON object {\"watermark\", \"value\"}: Watermarked::new computes it, so two responses have one revision exactly when their watermarks and values are equal, and decoding recomputes it and refuses a response whose revision differs."
+kind = "representation"
+requires = ["type", "unit"]
+rationale = """
+A followed view refetches every aggregate on each bucket boundary; most
+answers are unchanged. With a revision a server answers a conditional
+request with 304 and a client keeps its cached response, and a cache is
+invalidated exactly when the content changed. A revision derived from
+the content cannot disagree with it, needs no sequence kept consistent
+across the stores a response reads, and a client can recompute it.
+"""
+
+[evidence]
+type = "crosstalk_spec::aggregates::watermark::Watermarked::new"
+unit = [
+    "crosstalk_spec::tests::watermark::a_revision_is_the_digest_of_the_watermark_and_the_value",
+    "crosstalk_spec::tests::wire::support::a_watermarked_response_with_another_revision_does_not_decode",
+]
+
+[evidence-review]
+type = { agent = "true", human = "false" }
+unit = { agent = "true", human = "false" }

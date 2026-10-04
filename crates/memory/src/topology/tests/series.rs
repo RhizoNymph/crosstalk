@@ -30,7 +30,7 @@ async fn series(
         .series(grid, weighting, grouping, &TopologyFilter::default())
         .await
         .unwrap()
-        .value
+        .into_value()
 }
 
 async fn graph(world: &World, window: TimeWindow, weighting: Weighting) -> TopologyGraph {
@@ -39,7 +39,7 @@ async fn graph(world: &World, window: TimeWindow, weighting: Weighting) -> Topol
         .graph(window, weighting, &TopologyFilter::default())
         .await
         .unwrap()
-        .value
+        .into_value()
 }
 
 fn traffic() -> Vec<EdgeContribution> {
