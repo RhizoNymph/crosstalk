@@ -3,14 +3,22 @@
 //!
 //! Every field answers a question the other queries cannot:
 //!
-//! - **`now`.** A default view is "the last 24 hours". The watermark trails
-//!   the newest data by the settling delay, so it is not the present; the
-//!   gateway's wall clock is.
+//! - **`now`.** A default view is "the last 24 hours", and a followed view
+//!   ends at `now` rounded up to a bucket. The watermark trails the newest
+//!   data by the settling delay, so it is not the present; the gateway's
+//!   wall clock is: the injected `Clock` that stamps what it receives, read
+//!   through a [`PresentClock`], so it never goes back within a gateway
+//!   process and is never before the exposed watermark, even when the wall
+//!   clock steps back.
 //! - **`bucket_width`.** Graph, channel, agent and series queries refuse a
 //!   window off bucket boundaries (`InvalidInput(UnalignedWindow)`) and a
 //!   series grid built for another width (`InvalidInput(BucketWidthMismatch)`).
 //!   A client snaps its windows and builds its `SeriesGrid` with this width,
-//!   which is L7's (`EdgeStore::bucket_width`).
+//!   which is L7's (`EdgeStore::bucket_width`). It is fixed for the life of
+//!   a gateway process (no config load changes it), so a client reads it
+//!   once and caches it; a gateway restarted with another width refuses
+//!   windows aligned to the old one as `UnalignedWindow`, and a client
+//!   reads the present again.
 //! - **`export_formats`.** The formats `export` writes, in the order a form
 //!   offers them; any other is `InvalidInput(UnsupportedFormat)`.
 //! - **`current_rule_version`.** The topic-model version a new or updated
@@ -30,19 +38,23 @@
 //!
 //! Only `now` changes from one read to the next. `current_rule_version`
 //! changes when the alerts consumer handles `TopicVersionReady` (the live
-//! feed's `TopicVersionReady` is the client's cue to re-read), and the rest
-//! change only with a config load, each audited as a `ConfigChange` where
-//! it has one.
+//! feed's `TopicVersionReady` is the client's cue to re-read),
+//! `bucket_width` never changes while the gateway runs, and the rest change
+//! only with a config load, each audited as a `ConfigChange` where it has
+//! one.
 //!
 //! A response, never a request: the server stamps `now` from its clock and
 //! the rest from its config.
+
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
 use crate::aggregates::projection::FrameRetention;
 use crate::aggregates::series::BucketWidth;
 use crate::aggregates::topic::TopicModelVersion;
-use crate::support::{Similarity, Timestamp};
+use crate::aggregates::watermark::Watermark;
+use crate::support::{Clock, Similarity, Timestamp};
 
 use super::export::ExportFormats;
 
@@ -73,4 +85,38 @@ pub struct Present {
     pub default_remap_threshold: Similarity,
     /// How long a ready projection's frame is kept after its fit.
     pub frame_retention_micros: FrameRetention,
+}
+
+/// The clock `Present::now` is read from: the injected [`Clock`] the
+/// gateway stamps what it receives with, made non-decreasing and never
+/// before the watermark. Wall time can step back (an NTP correction); a
+/// client that saw `now` must never see an earlier one from the same
+/// gateway, or a followed window would slide back and a pinned view could
+/// end after the head. Each reading is the latest of the clock, every
+/// earlier reading and the exposed watermark's time.
+///
+/// Shared by every request of one surface: the last reading is an atomic,
+/// so concurrent reads agree on the order they were taken in.
+#[derive(Debug)]
+pub struct PresentClock<C> {
+    clock: C,
+    last: AtomicU64,
+}
+
+impl<C: Clock> PresentClock<C> {
+    pub fn new(clock: C) -> Self {
+        Self {
+            clock,
+            last: AtomicU64::new(0),
+        }
+    }
+
+    /// `max(clock.now(), every earlier reading, watermark.at())`, recorded
+    /// as the latest reading. `watermark` is the one the surface reads from
+    /// L7 for the same answer.
+    pub fn now(&self, watermark: Watermark) -> Timestamp {
+        let reading = self.clock.now().as_micros().max(watermark.at().as_micros());
+        let previous = self.last.fetch_max(reading, Ordering::AcqRel);
+        Timestamp::from_micros(previous.max(reading))
+    }
 }

@@ -1,0 +1,21 @@
+[invariant]
+id = "surface.present.now-non-decreasing"
+statement = "Within one gateway process, every QueryApi::present answers a now no earlier than any now it answered before and no earlier than the watermark it exposes, even when the injected Clock steps back: the surface reads it through PresentClock, whose reading is the latest of the clock, every earlier reading and the watermark's time."
+kind = "coordination"
+requires = ["unit", "dst"]
+rationale = """
+A followed view's window ends at now rounded up to a bucket and slides
+forward one bucket at a time; a now that went back would slide it back,
+re-showing buckets the client already moved past, and a head before the
+watermark would hide buckets the gateway already calls final. Wall time
+is not monotonic (an NTP step), so the rule is enforced where now is
+read, not assumed of the clock.
+"""
+
+[evidence]
+unit = "crosstalk_spec::tests::present::the_present_never_goes_back_and_never_trails_the_watermark"
+dst = "crosstalk_surface::dst::present_now_survives_a_clock_step_back"
+
+[evidence-review]
+unit = { agent = "true", human = "false" }
+dst = { agent = "false", human = "false" }

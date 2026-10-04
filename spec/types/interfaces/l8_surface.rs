@@ -437,12 +437,15 @@ pub trait QueryApi {
     ) -> impl Future<Output = Result<Watermark, QueryError>> + Send;
 
     /// View. Where the gateway is now and what it is configured with
-    /// ([`present`]): its wall clock, L7's bucket width (equal to
-    /// `EdgeStore::bucket_width`), the export formats it writes in offer
-    /// order, the topic-model version watched-topic rules are written
-    /// against (the one `CreateRule` and `UpdateRule` check), the default
-    /// remap threshold and the projection frame retention. Reads no
-    /// buckets, so it is not `Watermarked`.
+    /// ([`present`]): its wall clock, read through a
+    /// [`PresentClock`](present::PresentClock) from the injected `Clock`,
+    /// so non-decreasing within a gateway process and never before the
+    /// watermark it exposes; L7's bucket width (equal to
+    /// `EdgeStore::bucket_width`, fixed while the gateway runs); the export
+    /// formats it writes in offer order; the topic-model version
+    /// watched-topic rules are written against (the one `CreateRule` and
+    /// `UpdateRule` check); the default remap threshold; and the projection
+    /// frame retention. Reads no buckets, so it is not `Watermarked`.
     fn present(&self, caller: &Caller) -> impl Future<Output = Result<Present, QueryError>> + Send;
 
     /// View. Exactly [`EdgeStore::graph`], under the version the filter's

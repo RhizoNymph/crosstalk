@@ -1,0 +1,21 @@
+[invariant]
+id = "surface.present.bucket-width-fixed"
+statement = "QueryApi::present answers the same bucket_width on every read for the life of a gateway process: it is EdgeStore::bucket_width, which no store write and no config load changes (no ConfigChange carries a bucket width), so a client may read it once and cache it."
+kind = "coordination"
+requires = ["type", "unit"]
+rationale = """
+Every window a client sends is aligned to the width and every series grid
+is built for it; follow mode slides its window by one bucket and caches
+the width per process. A width that changed under a running client would
+turn each of its requests into UnalignedWindow or BucketWidthMismatch. A
+restart with another width does change it, and the refusals then tell the
+client to read the present again.
+"""
+
+[evidence]
+type = "crosstalk_spec::interfaces::l7_topology::EdgeStore::bucket_width"
+unit = "crosstalk_surface::tests::present_bucket_width_survives_a_config_load"
+
+[evidence-review]
+type = { agent = "true", human = "false" }
+unit = { agent = "false", human = "false" }

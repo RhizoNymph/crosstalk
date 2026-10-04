@@ -1,6 +1,6 @@
 [invariant]
 id = "surface.present.now-is-wall-clock"
-statement = "QueryApi::present returns as now the gateway's wall clock at the moment it answered, never earlier than the watermark it exposes at that moment."
+statement = "QueryApi::present returns as now the gateway's wall clock (the injected Clock) at the moment it answered, read through PresentClock, so never earlier than the watermark it exposes at that moment or than an earlier answer (surface.present.now-non-decreasing)."
 kind = "domain"
 property = "postcondition"
 requires = ["unit"]
