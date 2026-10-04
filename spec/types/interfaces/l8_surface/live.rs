@@ -50,7 +50,7 @@
 //! | `UiEvent` | From `Changed` | Published by, after | Re-query |
 //! | --- | --- | --- | --- |
 //! | `AlertChanged { id }` | `Alert` | L6 triage (open, dedup, suppress), L8 acknowledge and resolve | `alerts`, `alert`, `overview` |
-//! | `ChannelChanged { id }` | `Channel` | L5: discovery, config declaration, new resource, detection change (incl. dormant and unused), recorded policy decision (config or `PolicyChanged`, once applied), promotion (the promoted channel and each channel it superseded) | `channel`, `channels`, `channel_names`, `policy_history`, `channel_resources`, an open `promotion_preview`, `overview` |
+//! | `ChannelChanged { id }` | `Channel` | L5: discovery, config declaration, new resource, detection change (incl. dormant and unused), a listing change caused by traffic (a first confirmation, or one after dormancy; not a confirmation that only advances `last_transmission`), recorded policy decision (config or `PolicyChanged`, once applied), promotion (the promoted channel and each channel it superseded) | `channel`, `channels`, `channel_names`, `policy_history`, `channel_resources`, an open `promotion_preview`, `overview` |
 //! | `AgentChanged { id }` | `Agent` | L3: new or registered agent, state change, merge (source, target, repointed agents), unmerge (the source, its former target, restored agents), rename | `agents`, `agent`, `agent_names` |
 //! | `RuleChanged { id }` | `Rule` | L6 rule store: create (operator or config), update, enable or disable, turning stale | `alert_rules` |
 //! | `VerdictChanged { id }` | `Verdict` | L5 verdict store: a verdict set or withdrawn | `verdicts`, `detection_quality`, `transmissions_by_id`, and views filtered with `FalseDetections::Exclude` |

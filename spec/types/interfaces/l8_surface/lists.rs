@@ -49,6 +49,39 @@ pub struct ChannelFilter {
 /// A client chooses every field of the channel filter.
 impl WireRequest for ChannelFilter {}
 
+/// Everything a channel list's filter reads of a channel: its origin kind
+/// (`None` once superseded), its detection kind and its current policy
+/// kind. [`ChannelFilter::matches`] is [`ChannelFilter::admits`] of it, so
+/// which lists hold a channel changes exactly when its key does, and the
+/// registry announces every key change with `Changed::Channel`, whatever
+/// caused it: config, an operator, or traffic (a first confirmation, a
+/// confirmation after dormancy, a cross access, turning dormant or unused).
+/// A confirmation that only advances `TrafficDetection::Active`'s
+/// `last_transmission` changes no key and is not announced as a channel
+/// change: L7's `Changed::Traffic` covering its bucket announces it.
+///
+/// HOOK(S4, channel listing): when channels gain a listing state of their
+/// own (an unconfirmed channel becoming confirmed, a declaration becoming a
+/// channel on its first crossing transmission), that state joins this key
+/// and the channel filter, and the announcement rule above covers it with
+/// no other change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ListingKey {
+    pub origin: Option<CanonicalOriginKind>,
+    pub detection: DetectionKind,
+    pub policy: PolicyKind,
+}
+
+impl ListingKey {
+    pub fn of(channel: &Channel) -> Self {
+        Self {
+            origin: CanonicalOriginKind::of(&channel.origin),
+            detection: channel.origin.detection_kind(),
+            policy: channel.policy.kind(),
+        }
+    }
+}
+
 /// Which origins a channel list keeps, superseded channels included or not.
 ///
 /// One value instead of a list of origins and a separate superseded flag,
@@ -80,7 +113,13 @@ impl Default for OriginFilter {
 
 impl OriginFilter {
     pub fn matches(&self, channel: &Channel) -> bool {
-        match (self, CanonicalOriginKind::of(&channel.origin)) {
+        self.admits(CanonicalOriginKind::of(&channel.origin))
+    }
+
+    /// Whether a channel of origin kind `origin` (`None` for a superseded
+    /// one) is listed.
+    pub fn admits(&self, origin: Option<CanonicalOriginKind>) -> bool {
+        match (self, origin) {
             (Self::InForce(kinds) | Self::WithSuperseded(kinds), Some(kind)) => {
                 kinds.is_empty() || kinds.contains(&kind)
             }
@@ -91,11 +130,17 @@ impl OriginFilter {
 }
 
 impl ChannelFilter {
+    /// Whether `channel` is listed: exactly [`ChannelFilter::admits`] of its
+    /// [`ListingKey`], so a list's membership changes only when a key does.
     pub fn matches(&self, channel: &Channel) -> bool {
-        let by_detection = self.detections.is_empty()
-            || self.detections.contains(&channel.origin.detection_kind());
-        let by_policy = self.policies.is_empty() || self.policies.contains(&channel.policy.kind());
-        self.origin.matches(channel) && by_detection && by_policy
+        self.admits(ListingKey::of(channel))
+    }
+
+    /// Whether a channel whose listing key is `key` is listed.
+    pub fn admits(&self, key: ListingKey) -> bool {
+        let by_detection = self.detections.is_empty() || self.detections.contains(&key.detection);
+        let by_policy = self.policies.is_empty() || self.policies.contains(&key.policy);
+        self.origin.admits(key.origin) && by_detection && by_policy
     }
 }
 

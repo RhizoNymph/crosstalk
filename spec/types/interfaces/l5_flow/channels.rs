@@ -99,8 +99,20 @@ pub trait ChannelTraffic {
     /// to (`ChannelDirectory::canonical`): it becomes or stays `Active`
     /// with `last_transmission` naming the transmission, keeping `since`
     /// when it was already active. A superseded `channel` keeps its own
-    /// detection frozen. Publishes `Changed::Channel` for the canonical
-    /// channel and returns it. Refuses an unknown channel.
+    /// detection frozen. Returns the canonical channel. Refuses an unknown
+    /// channel.
+    ///
+    /// Publishes `Changed::Channel` for the canonical channel exactly when
+    /// the confirmation changes its [`ListingKey`] (a first confirmation,
+    /// or one after dormancy, makes it `Active`): a listing change caused by
+    /// traffic. A confirmation that only advances `last_transmission`
+    /// publishes nothing, or every transmission would announce its channel;
+    /// the edge store's `Changed::Traffic` covering the transmission's
+    /// bucket announces it, since the flow consumer confirms here before it
+    /// publishes `TransmissionConfirmed`, which reaches L7 only after
+    /// classification.
+    ///
+    /// [`ListingKey`]: crate::interfaces::l8_surface::lists::ListingKey
     fn confirm(
         &mut self,
         channel: ChannelId,

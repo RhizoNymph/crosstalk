@@ -12,7 +12,7 @@
 //! | Variant | Published by | After |
 //! | --- | --- | --- |
 //! | `Alert` | L6 alert store | open, deduplicate, suppress (sanction, rule disabled, false detection), acknowledge, resolve (`AlertActions`) |
-//! | `Channel` | L5 `ChannelRegistry`, `ChannelTraffic` | discovery, declaration (config), a new resource, every detection change (observed, candidate, active, dormant, unused), a recorded policy decision (config or `PolicyChanged`), a promotion: the promoted channel and every channel it superseded ([`Changed::promotion`]) |
+//! | `Channel` | L5 `ChannelRegistry`, `ChannelTraffic` | discovery, declaration (config), a new resource, every detection change set by `set_detection` (observed, candidate, active, dormant, unused), a confirmation that changes the channel's listing (`ListingKey`: a first confirmation, or one after dormancy), a recorded policy decision (config or `PolicyChanged`), a promotion: the promoted channel and every channel it superseded ([`Changed::promotion`]); not a confirmation that only advances `last_transmission`, which `Traffic` announces |
 //! | `Agent` | L3 agent store (`AgentLifecycle`, `IdentityResolver`) | creation (traffic or config), a state change, new evidence, a merge (source, target and every agent it repointed), an unmerge (the source, the agent it was merged into, every restored agent), a rename (label set or cleared) |
 //! | `Rule` | L6 `AlertRuleStore` | create (operator or config), update, enable or disable, turning stale |
 //! | `Verdict` | L5 `TransmissionVerdicts` | a verdict record appended to the transmission's log (set or withdrawn) |

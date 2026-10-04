@@ -1,0 +1,25 @@
+[invariant]
+id = "flow.channel.listing-change-announced"
+statement = "Every write that changes a channel's ListingKey (origin kind, detection kind, policy kind: everything ChannelFilter::matches reads), whether caused by config, an operator or traffic, publishes Changed::Channel for that channel after it commits; ChannelTraffic::confirm publishes Changed::Channel for the canonical channel exactly when the confirmation changes its ListingKey (a first confirmation, or one after dormancy), and publishes nothing when it only advances last_transmission."
+kind = "coordination"
+requires = ["unit", "dst"]
+rationale = """
+A followed channel list must move a channel between tabs the moment
+traffic confirms it, and a followed view filtered by detection must gain
+it. Announcing every confirmation instead would publish one channel event
+per transmission, which the live feed would carry to every client; the
+edge store's Traffic event already tells views showing the transmission's
+bucket to re-query. ChannelFilter::matches is defined through the key, so
+list membership cannot change without a key change.
+"""
+
+[evidence]
+unit = [
+    "crosstalk_spec::tests::channel_reads::a_channel_filter_matches_exactly_by_listing_key",
+    "crosstalk_memory::flow::registry::tests::a_confirmation_announces_only_a_listing_change",
+]
+dst = "crosstalk_flow::dst::listing_changes_announced_after_commit"
+
+[evidence-review]
+unit = { agent = "true", human = "false" }
+dst = { agent = "false", human = "false" }

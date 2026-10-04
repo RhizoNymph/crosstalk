@@ -21,7 +21,7 @@ use crosstalk_spec::events::changed::Changed;
 use crosstalk_spec::events::detect::DetectEvent;
 use crosstalk_spec::ids::{AccessId, AgentId, ChannelId, ResourceId, TransmissionId};
 use crosstalk_spec::interfaces::l5_flow::{ChannelLookup, Promoted, RegistryError};
-use crosstalk_spec::interfaces::l8_surface::lists::ChannelFilter;
+use crosstalk_spec::interfaces::l8_surface::lists::{ChannelFilter, ListingKey};
 use crosstalk_spec::support::{Change, TimeWindow, Timestamp};
 
 use crosstalk_spec::interfaces::l5_flow::channels::{DetectionUpdate, TrafficError};
@@ -468,15 +468,24 @@ impl ChannelTable {
             }
         };
         let detection = active(channel.origin.traffic());
+        let before = ListingKey::of(channel);
         let origin = next_origin(
             &channel.origin,
             canonical,
             DetectionUpdate::Traffic(detection),
         )?;
-        if let Some(channel) = self.channels.get_mut(&canonical) {
-            channel.origin = origin;
-        }
-        Ok((canonical, vec![changed(canonical)]))
+        let Some(channel) = self.channels.get_mut(&canonical) else {
+            return Err(TrafficError::UnknownChannel(canonical));
+        };
+        channel.origin = origin;
+        // A listing change caused by traffic is announced; advancing
+        // `last_transmission` alone is not (`Changed::Traffic` is).
+        let events = if ListingKey::of(channel) == before {
+            Vec::new()
+        } else {
+            vec![changed(canonical)]
+        };
+        Ok((canonical, events))
     }
 }
 

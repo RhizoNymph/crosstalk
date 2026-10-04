@@ -26,7 +26,7 @@ use crate::interfaces::l8_surface::channels::{
     InvalidChannelName, InvalidChannelRow, InvalidSupersededInto, PromotionPreview, SupersededInto,
     resolve_names,
 };
-use crate::interfaces::l8_surface::lists::{ChannelFilter, OriginFilter};
+use crate::interfaces::l8_surface::lists::{ChannelFilter, ListingKey, OriginFilter};
 use crate::interfaces::l8_surface::{ActionError, ConflictKind, InputError, QueryError};
 use crate::support::{Capped, InvalidCapped, TimeWindow};
 use crate::tests::fixtures::{access, agent, at, channel, resource};
@@ -391,6 +391,52 @@ fn channel_filter_combines_origin_detection_and_policy() {
         ..filter.clone()
     };
     assert!(!in_force_only.matches(&superseded(2, 1)));
+}
+
+/// `flow.channel.listing-change-announced`: a channel filter reads only
+/// the channel's listing key, so list membership changes only when a key
+/// does.
+#[test]
+fn a_channel_filter_matches_exactly_by_listing_key() {
+    let mut sanctioned = discovered(3, &[]);
+    sanctioned.policy = Policy::Sanctioned(Decision {
+        by: PolicyAuthor::Config,
+        at: at(1),
+        note: None,
+    });
+    let channels = [
+        discovered(3, &[]),
+        sanctioned,
+        superseded(2, 1),
+        promoted(1),
+        declared_before_traffic(4, team_pattern()),
+    ];
+    let filters = [
+        ChannelFilter::default(),
+        ChannelFilter {
+            origin: OriginFilter::WithSuperseded(vec![CanonicalOriginKind::Discovered]),
+            detections: vec![DetectionKind::Observed, DetectionKind::Active],
+            policies: vec![PolicyKind::Unreviewed],
+            window: None,
+        },
+        ChannelFilter {
+            origin: OriginFilter::Superseded,
+            ..ChannelFilter::default()
+        },
+        ChannelFilter {
+            policies: vec![PolicyKind::Sanctioned],
+            ..ChannelFilter::default()
+        },
+    ];
+    for filter in &filters {
+        for channel in &channels {
+            let key = ListingKey::of(channel);
+            assert_eq!(filter.matches(channel), filter.admits(key), "{channel:?}");
+            assert_eq!(key.origin, CanonicalOriginKind::of(&channel.origin));
+            assert_eq!(key.detection, channel.origin.detection_kind());
+            assert_eq!(key.policy, channel.policy.kind());
+        }
+    }
 }
 
 #[test]
