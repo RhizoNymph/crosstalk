@@ -157,7 +157,9 @@ for a channel whose detection shows traffic) or `Seen { last, counts }`.
 `last` is the latest `Access::at` of its resources or `Confirmed::at` of a
 transmission routed through it, over all time. `ChannelCounts { writers,
 readers, transmissions }` is counted in the filter's window (all time when
-`None`; a window not on bucket boundaries is
+`None`, which is `BucketWidth::all_time` of L7's width, the aligned window
+from the epoch holding every bucket, so the transmissions are a graph's
+over it; a window not on bucket boundaries is
 `InvalidInput(UnalignedWindow)`):
 
 - `writers` and `readers` are `ChannelCounts::tally` of a full

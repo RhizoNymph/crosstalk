@@ -93,8 +93,9 @@ data: {"type":"event","data":{"cursor":"7-1042","event":{"type":"alert_changed",
   query parameter, and the response headers are the
   [HTTP API](../http_api.md#live-feed)'s; `http::sse::event_frame` and
   `end_frame` write these frames.
-- `UiEvent` is adjacently tagged with `{"id": ..}` (or `{"at": ..}`,
-  `{"version": ..}`) data; `ResyncReason` and `LiveEnd` are strings;
+- `UiEvent` is adjacently tagged with `{"id": ..}` (or
+  `{"watermark": ..}`, `{"version": ..}`, `{"buckets": {"start", "end"}}`
+  for `traffic_changed`) data; `ResyncReason` and `LiveEnd` are strings;
   `Resume` is adjacently tagged, though the server builds it from the
   `Last-Event-ID` header, not from JSON.
 

@@ -32,7 +32,7 @@ spec/types/
 ├── ids/
 │   ├── mint.rs            UlidGenerator (over the injected Clock and a RandomSource; monotonic per generator: next_ulid, mint), SeededRandom (new, from_entropy), UlidExhausted
 │   └── secret.rs          DeploymentSecret (no serde, Clone or key accessor; Debug and Display show the version), KeyedHasher (the only maker of CredentialHash and AccountHash; rotation overlap), SecretDigests, InvalidSecret, InvalidRotation
-├── support.rs             NonEmpty, NonBlank, DisplayText (checked), QueryText (checked: at most MAX characters, line breaks allowed), Capped (checked: capped list with exact total), Change, Timestamp, Clock (the injected wall clock: now; SystemClock reads the OS clock), TimeWindow (a WireRequest), ByteRange, Blake3 (of, hex), hex and from_hex (raw bytes), Similarity, Share, Finite (an f32 never NaN or infinite), Watermark; each with its wire form
+├── support.rs             NonEmpty, NonBlank, DisplayText (checked), QueryText (checked: at most MAX characters, line breaks allowed), Capped (checked: capped list with exact total), Change, Timestamp, Clock (the injected wall clock: now; SystemClock reads the OS clock), TimeWindow (a WireRequest; hull, meets), ByteRange, Blake3 (of, hex), hex and from_hex (raw bytes), Similarity, Share, Finite (an f32 never NaN or infinite), Watermark (checked: a boundary of the BucketWidth it carries; OffBoundary); each with its wire form
 ├── paging.rs              PageSize, Cursor (typed by list), PageRequest (a WireRequest), Page (checked, also when decoded: InvalidPage), one marker per list (incl. AuditList, AlertList, SearchList, TopicList, ProjectionList, ResourceUseList, TransmissionList)
 ├── wire/                  the JSON wire contract: conventions, requests and authority
 │   ├── mod.rs             conventions, WireRequest, decode_request, DecodeError, DecodeErrorKind, Rejected (checked constructors' refusals as decode errors)
@@ -81,18 +81,19 @@ spec/types/
 │   ├── alert/
 │   │   ├── mod.rs         AlertSubject (resolved), AlertDraft, TriageOutcome, Alert, AlertState (kind, is_active), AlertStateKind, AlertRevision, SuppressReason; re-exports every rule type
 │   │   └── rules.rs       BuiltinRule, UserRule (a WireRequest), RuleQueryText (a semantic rule's text, at most 1,000 characters), RuleDefinition, TopicWatch, QueryWatch, StaleReason, AlertRuleDef (checked, decoded through builtin or load; set_enabled refuses a stale rule: StaleRule), AlertRuleSet (not serialized), RuleRevision
-│   ├── edge.rs            EdgeKey (checked), EdgeSelector (checked; a WireRequest), Weighting (a WireRequest), TopicSlot, EdgeStats, TopologyGraph (checked: built by new from TopologyGraphParts, its wire shape; accessors), EdgeTotals (of), EdgeTransmissionPage
+│   ├── edge.rs            EdgeKey (checked), EdgeSelector (checked; a WireRequest), Weighting (a WireRequest), TopicSlot, EdgeStats, TopologyGraph (checked: built by new from TopologyGraphParts, its wire shape; accessors), EdgeTotals (of), EdgeTransmission (with its current verdict), EdgeTransmissionPage
 │   ├── filter.rs          TopologyFilter (shared by every linked view; a WireRequest): FilterSubject, admits, AccessSubject, admits_access, TopicVersionSelector (resolve; a WireRequest), VersionUnavailable
 │   ├── node.rs            GraphNode, AgentNode, ChannelNode, CanonicalStateKind, CanonicalOriginKind; the node rules both graphs' constructors run
 │   ├── projection/
 │   │   ├── mod.rs         ProjectionParams (checked; a WireRequest), ProjectionSpec (decoded pinned), ProjectionInfo (checked, transitions), Fitted, FitFailure, ProjectedPoint (Finite coordinates, a PointRoute: kind and, on a channel route, its channel), FrameRetention (expires_at), Projection (checked; not serialized: its info is JSON, its frame binary)
-│   │   └── frame.rs       ProjectionFrame (checked; binary layout format 2 with a channels table and channel column, encode, decode; served as application/octet-stream, no serde)
+│   │   ├── extension.rs   ExtensionSeq (a WireRequest), ExtensionInfo (checked; a response), NextExtension (the chain from the fit), ProjectionExtension (checked join of a record and its frame; no serde)
+│   │   └── frame.rs       ProjectionFrame (checked; binary layout format 3 with a channels table, a channel column and the watermark's bucket width, encode, decode; served as application/octet-stream, no serde)
 │   ├── quality.rs         DetectionQuality (checked, tally), QualityRow, QualityMatch, MatchClass
 │   ├── retention.rs       RetentionPolicy (checked, to_drop; config, on the wire only in ConfigChange::SetTopicRetention), Pin (stamped), Retention, pin/unpin/mark_dropped on TopicVersionHistory
 │   ├── series.rs          BucketWidth, SeriesStep (checked), SeriesGrid (checked; a WireRequest), SeriesGrouping (a WireRequest), TopologySeries (checked), SeriesGroups
 │   ├── topic.rs           Embedding (checked), EmbeddingModel, TopicModelVersion (a WireRequest), Topic (Finite term weights), TopicAssignment (not serialized)
 │   ├── topic_history.rs   TopicVersionHistory (on the wire without its active index), TopicVersionInfo (checked, with retention), TopicSizes (checked), TopicLineage (checked, remap); responses
-│   └── watermark.rs       PipelineFrontier (not wire), Watermark::settled, Watermarked
+│   └── watermark.rs       PipelineFrontier (not wire), Watermark::settled, Watermarked (checked: carries the DataRevision of its content), DataRevision
 ├── events/                what crosses the bus
 │   ├── mod.rs             Envelope, BusEvent (never requests: the node stamps them), Subject (a string, the event tag)
 │   ├── changed.rs         Changed: which entity a query returns changed (every store, for the live feed); Changed::promotion
@@ -113,28 +114,29 @@ spec/types/
 │   │   ├── channels.rs    ChannelTraffic (discover, add_resource, record_access, set_detection, confirm), DetectionUpdate, TrafficError; ChannelReads (channel by id, filtered channel pages)
 │   │   ├── transmissions.rs TransmissionStore (save, transmission), TransmissionStoreError
 │   │   └── verdicts.rs    TransmissionVerdicts (set, log, quality), VerdictError
-│   ├── l6_analysis.rs     Embedder, TopicModel, TopicCatalog (pins, retention; publishes TopicVersionDropped), SearchIndex, ProjectionStore (FrameMismatch), ProjectionSource, LayoutFitter, AlertRuleEval, AlertTriage (suppressions at a time), AlertRuleStore; SearchHit and SearchResults are its only wire types
+│   ├── l6_analysis.rs     Embedder, TopicModel, TopicCatalog (pins, retention; publishes TopicVersionDropped), SearchIndex, ProjectionStore (FrameMismatch), ProjectionSource (sample, extension_sample, embeddings), LayoutFitter (fit, place), AlertRuleEval, AlertTriage (suppressions at a time), AlertRuleStore; SearchHit and SearchResults are its only wire types
 │   ├── l6_analysis/
 │   │   ├── lifecycle.rs   TopicLifecycle (begin_fit, complete_fit, fail_fit, mark_ready, mark_active, assign), StoredAssignment, CatalogActivation, TopicLifecycleError
 │   │   ├── corpus.rs      SearchCorpus (index, remove, judge, set_model, drop_model), IndexedTransmission, CorpusError
+│   │   ├── extensions.rs  ProjectionExtensions (next_extension, extend, extensions, extension), ExtensionError, FitModel
 │   │   └── alerts.rs      AlertRuleMaintenance (topic_version_ready, embedding_model_changed), AlertActions (acknowledge, resolve), AlertReads (rule, rules, alert, alerts, rule_version), AlertActionError, AlertReadError
-│   ├── l7_topology.rs     EdgeStore (graph, totals, channel topology, access buckets, agent traffic as a BTreeMap, series, edge drill-down, judge, version_ready, activate (Activation), drop_version, watermark), EdgeContribution (with its cause), FrontierSource, NodeFacts (AgentFacts, ChannelFacts), WatermarkRead, EdgeError (writes), EdgeQueryError (reads)
-│   ├── l8_surface.rs      QueryApi (every read, incl. the read models, present, alert_rule and export; agent_names and channel_names as BTreeMaps in id order), OperatorActions (act on a stamped ActionRequest), AlertFilter (a WireRequest); re-exports the action, error, permission and sink types
+│   ├── l7_topology.rs     EdgeStore (graph, totals, channel topology, access buckets, agent traffic as a BTreeMap, series, edge drill-down, judge, version_ready, activate (Activation), drop_version, watermark, announce_traffic: coalesced Changed::Traffic), TrafficCoalesce, EdgeContribution (with its cause), FrontierSource, NodeFacts (AgentFacts, ChannelFacts), WatermarkRead, EdgeError (writes), EdgeQueryError (reads)
+│   ├── l8_surface.rs      QueryApi (every read, incl. the read models, present, alert_rule, projection_extensions, projection_extension and export; agent_names and channel_names as BTreeMaps in id order), OperatorActions (act on a stamped ActionRequest), AlertFilter (a WireRequest); re-exports the action, error, permission and sink types
 │   └── l8_surface/
 │       ├── permissions.rs Caller (built only by the directory; never serialized), CallerSnapshot (checked; an audit record's plain copy of a caller, never a WireRequest), Permission, PermissionSet (an array in Permission::ALL order)
-│       ├── present.rs     Present: the gateway's clock and the config a request is built with (bucket width, export formats, rule version, remap threshold, frame retention); a response
+│       ├── present.rs     Present: the gateway's clock and the config a request is built with (bucket width, export formats, rule version, remap threshold, frame retention); a response; PresentClock (now: non-decreasing, never before the watermark)
 │       ├── operators.rs   AccessConfig (trusted or authenticated), OperatorDirectory (checked), Operator, OperatorName (checked text); the directory and config never serialized; OperatorStore (load, operators, caller), OperatorLoadError, OperatorStoreError, CallerError
 │       ├── actions.rs     OperatorAction (merge_agents, kind, required_permission, subjects; stamped, never a WireRequest), ActionKind (ALL, index, required_permission), ActionOutcome (subjects), SupersededChannels
 │       ├── actions/request.rs ActionRequest (a WireRequest: one variant per action, no author; into_action stamps the caller, of, kind)
 │       ├── errors.rs      QueryError, ActionError, ConflictKind (incl. AlertNotAcknowledged, RuleStale, MergeIntoSelf, ExportTooLarge), InputError (incl. SelfMerge, EmptySelection, ExcerptContextTooLong, TooManyIds, UnsupportedFormat, MalformedRequest); adjacently tagged on the wire
 │       ├── query_errors.rs the From impls: each store error, refused request value and undecodable request (DecodeError) to one QueryError or ActionError, every action's refusals included
-│       ├── lists.rs       ChannelFilter (a WireRequest, with OriginFilter and a counts-only window), AgentFilter (re-exported), AlertRuleFilter (a WireRequest), SearchRequest (a WireRequest), SearchMode (default Hybrid), TopicPage
+│       ├── lists.rs       ChannelFilter (a WireRequest, with OriginFilter and a counts-only window; matches is admits of its ListingKey), ListingKey, AgentFilter (re-exported), AlertRuleFilter (a WireRequest), SearchRequest (a WireRequest), SearchMode (default Hybrid), TopicPage
 │       ├── channels.rs    ChannelRow (checked), ChannelStanding, ChannelActivity, ChannelCounts (tally, routed), SupersededInto (checked), ChannelName (checked), ChannelShape, resolve_names, PromotionPreview (from_registry; decode refuses a non-promotion conflict); responses only
 │       ├── summary.rs     TransmissionSummary (of), SummaryState (per-state shape), Delivery, TopicUnder, TransmissionStateKind, TransmissionSelection (checked; a WireRequest), TransmissionPage
 │       ├── evidence.rs    TransmissionEvidence (assemble; decoded through it), MatchEvidence, MatchQuotes, AccessDetail (checked), InvalidEvidence, InvalidTransmissionEvidence, EvidenceError
 │       ├── excerpt.rs     ExcerptWindow (checked; DEFAULT, MATCH_ONLY; a WireRequest), Excerpt (checked: boundaries, bounds, counts that fit a part; cut), Excerpted (of; BodyDropped), ExcerptError, CutError
 │       ├── overview.rs    OverviewCounts, QueueCounts (tally)
-│       ├── live.rs        LiveFeed, UiEvent (id only, from Changed), LiveItem (event_name: the SSE event; its cursor is the SSE id), LiveCursor (its text on the wire), LiveEnd (EVENT_NAME), FeedWindow (checked), LiveConfig (checked; neither serialized)
+│       ├── live.rs        LiveFeed, UiEvent (id only, from Changed; incl. TrafficChanged), LiveItem (event_name: the SSE event; its cursor is the SSE id), LiveCursor (its text on the wire), LiveEnd (EVENT_NAME), FeedWindow (checked), LiveConfig (checked, incl. the traffic coalescing interval; neither serialized)
 │       ├── audit.rs       AuditLog, AuditEntry, AuditBody (operator, config, export), OperatorRecord (checked; keeps a CallerSnapshot), AuditOutcome, ConfigChange (incl. sinks, never their endpoints, and retention), AuditSubject (incl. Sink), AuditFilter (a WireRequest)
 │       ├── sinks.rs       AlertSink, SinkInfo (last_delivery adjacently tagged: succeeded or failed), SinkKind, SinkError; SinkRegistry (record_delivery, sinks), SinkRegistryError
 │       ├── export/        QueryApi::export: one dataset streamed between a header and a trailer
@@ -156,7 +158,8 @@ spec/types/
 │           ├── status.rs  Status, ErrorStatus (every QueryError, ActionError, ConflictKind, InputError and AuthError, no wildcard)
 │           ├── auth.rs    CredentialHeaders (bearer token or __Host-crosstalk-session cookie only), Verification, authenticate, AuthError (the 401 body)
 │           ├── sse.rs     GET /live: resume (Last-Event-ID, then cursor), event_frame, end_frame, headers
-│           ├── frame.rs   GET /projections/{id}/frame: FrameCache (digest ETag, retention-bounded immutable caching, 304)
+│           ├── frame.rs   GET /projections/{id}/frame and an extension's frame: FrameCache (digest ETag, retention-bounded immutable caching, 304)
+│           ├── revision.rs Watermarked responses: RevisionTag (the revision as ETag, 304)
 │           └── export.rs  POST /exports: content types, Content-Disposition file name
 └── tests/                 tests for the invariants checked at runtime, one module per subject
     ├── send.rs, send/     compile-time check that every async trait method's future is Send and every associated stream Send + 'static (Dummy, assert_send); writes.rs covers the P0.6 write and read traits

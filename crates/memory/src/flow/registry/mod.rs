@@ -7,6 +7,8 @@ mod store;
 mod table;
 
 #[cfg(test)]
+mod listing_tests;
+#[cfg(test)]
 mod tests;
 
 use std::sync::{Arc, Mutex};

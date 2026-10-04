@@ -25,7 +25,14 @@ agent read models (`aggregates/agents/`), L7's store interface
   `Series` and `SeriesEdge`, `DetectionQuality` (checked), `AgentRow`,
   `AgentProfile` (checked), `AgentDetail` with `AgentCluster` (checked),
   `AgentName`, `AgentTraffic`, `DeadLetter`.
-- Bus payloads, never requests: `Envelope`, `BusEvent`, `Changed`,
+- Every watermarked response is `{"watermark", "revision", "value"}`: the
+  watermark `{"at", "bucket_width"}` (a boundary of the width, checked on
+  decode), and the revision the BLAKE3 hex of the watermark and value as
+  compact JSON, recomputed and compared on decode. An `EdgeTransmission`
+  row carries its current `verdict` (`null`, `"genuine"` or
+  `"false_detection"`).
+- Bus payloads, never requests: `Envelope`, `BusEvent`, `Changed` (incl.
+  `{"type": "traffic", "data": {"start", "end"}}`),
   `EdgeKey` (checked, in `EdgeUpdated`). `Subject` is a string. `BusEvent`
   and `DeadLetter` are in `wire/authority.rs`: a bus event carries the
   operators and times its node stamped, and a dead letter holds an
@@ -48,7 +55,8 @@ the layer, then the event.
 
 ```json
 {"id": "01J9Z3K8M4Q7R2T5V6W8X9Y0ZA", "at": "2026-10-04T12:34:56.789012Z",
- "event": {"type": "insight", "data": {"type": "watermark_advanced", "data": "2026-10-04T12:30:00.000000Z"}}}
+ "event": {"type": "insight", "data": {"type": "watermark_advanced",
+   "data": {"at": "2026-10-04T12:30:00.000000Z", "bucket_width": 60000000}}}}
 ```
 
 A layer event's inner tag is its `Subject`'s string (`watermark_advanced`

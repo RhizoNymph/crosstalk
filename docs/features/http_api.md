@@ -30,8 +30,12 @@ tested against them.
   `Verification`, `authenticate`, and the 401 body `AuthError`.
 - `GET /live`: resuming from `Last-Event-ID` or the `cursor` parameter,
   the exact bytes of each event, and the response headers.
-- `GET /projections/{id}/frame`: the ETag, `Cache-Control`, the 304 rule,
-  and the status when a frame is not ready.
+- `GET /projections/{id}/frame` and
+  `GET /projections/{id}/extensions/{seq}/frame`: the ETag,
+  `Cache-Control`, the 304 rule, and the status when a frame is not
+  ready.
+- Conditional reads of a `Watermarked` response: its revision as the
+  `ETag`, and the 304 rule.
 - `POST /exports`: content types, `Content-Disposition`, and what a
   failure mid-stream looks like.
 
@@ -130,7 +134,16 @@ method's `Ok` value. An `Option` result's `None` is `200` with `null`;
 `Location: /projections/{id}`. `POST /actions` answers `200` with the
 `ActionOutcome`.
 
-Every response except a ready projection frame carries
+A `Watermarked` response (`topology`, `channel_topology`, `series`,
+`overview`, `edge_transmissions`, `channel_resources`, `channel`,
+`channels`, `agents`, `agent`, `topic_sizes`) carries its `DataRevision`
+as a strong `ETag` (quoted lower-case hex) and
+`Cache-Control: private, no-cache`; after the method returns `Ok`, an
+`If-None-Match` naming that tag is answered `304` with no body
+(`http::revision::RevisionTag`). The revision is a digest of the
+response's content, so a followed view that re-reads on each bucket
+boundary and each traffic event receives a body only when it changed.
+Every other response except a ready projection or extension frame carries
 `Cache-Control: no-store`. What a response holds depends on the caller's
 permissions and on live state, and one URL serves every operator. `HEAD`
 is answered for every `GET` route; no method other than `GET`, `HEAD` and
@@ -177,6 +190,8 @@ Arguments column, `?` marks an optional argument, `q` a query parameter,
 | GET | `/projections/{id}` | id p | 200 JSON (`ProjectionInfo`) | Content | `projection_status` |
 | GET | `/projections` | page q | 200 JSON | Content | `projections` |
 | GET | `/projections/{id}/frame` | id p | 200 `application/octet-stream` | Content | `projection` |
+| GET | `/projections/{id}/extensions` | id p, after q?, page q | 200 JSON | Content | `projection_extensions` |
+| GET | `/projections/{id}/extensions/{seq}/frame` | id p, seq p | 200 `application/octet-stream` | Content | `projection_extension` |
 | GET | `/transmissions/{id}/verdicts` | id p | 200 JSON | View | `verdicts` |
 | GET | `/detection-quality` | window q | 200 JSON | View | `detection_quality` |
 | GET | `/audit` | filter q, page q | 200 JSON | Audit | `audit` |
@@ -337,6 +352,15 @@ they move the client's cursor.
     `ProjectionNotRetained`, **unknown** `404`, and **without Content**
     `403`.
 
+`GET /projections/{id}/extensions/{seq}/frame` calls
+`QueryApi::projection_extension` and answers exactly as the projection's
+frame does: an extension is immutable and expires with the projection's
+frame, so its `ETag` is the digest of its frame's bytes and its `max-age`
+runs to the projection's `fitted_at` plus the frame retention. Its record
+is in `GET /projections/{id}/extensions` (JSON, `no-store`), and an
+unknown number is `404`. A path segment `seq` is the number in decimal,
+`0` and leading zeros refused.
+
 A 304 therefore only ever answers a caller with Content, for a frame that
 is still ready. The cache ends when retention drops the frame, so a
 browser never keeps serving a frame the server has expired. The store may
@@ -384,7 +408,8 @@ footer does not open. HTTP trailers are not used.
 | `spec/types/interfaces/l8_surface/http/status.rs` | The status of every error | `Status`, `ErrorStatus`, `conflict_status`, `input_status` |
 | `spec/types/interfaces/l8_surface/http/auth.rs` | Credentials, verification, the caller or the 401 | `SESSION_COOKIE`, `REALM`, `Field`, `CredentialHeaders`, `Credential`, `Secret`, `MalformedCredential`, `Verification`, `authenticate`, `AuthError`, `AuthFailure` |
 | `spec/types/interfaces/l8_surface/http/sse.rs` | `GET /live` | `EVENT_STREAM`, `LAST_EVENT_ID`, `CURSOR_PARAM`, `HEADERS`, `resume`, `event_frame`, `end_frame`, `Unencodable` |
-| `spec/types/interfaces/l8_surface/http/frame.rs` | `GET /projections/{id}/frame` | `OCTET_STREAM`, `MAX_AGE_LIMIT`, `FrameCache` (`of`, `etag`, `cache_control`, `not_modified`) |
+| `spec/types/interfaces/l8_surface/http/frame.rs` | `GET /projections/{id}/frame` and an extension's frame | `OCTET_STREAM`, `MAX_AGE_LIMIT`, `FrameCache` (`of`, `etag`, `cache_control`, `not_modified`), `if_none_match_names` |
+| `spec/types/interfaces/l8_surface/http/revision.rs` | Conditional reads of a `Watermarked` response | `RevisionTag` (`of`, `etag`, `not_modified`), `CACHE_CONTROL` |
 | `spec/types/interfaces/l8_surface/http/export.rs` | `POST /exports` | `JSONL`, `PARQUET`, `content_type`, `extension`, `dataset_name`, `file_name`, `content_disposition` |
 | `spec/types/interfaces/l8_surface/actions.rs` | `ActionKind::ALL`, `index`, `required_permission`, which `OperatorAction::required_permission` now returns | — |
 | `spec/types/tests/wire/http/` | `routes.rs` (golden, completeness, permissions from the methods' docs, ambiguity), `client.rs` (`TableClient`: a `QueryApi` over the table), `request.rs`, `status.rs`, `auth.rs`, `sse.rs`, `frame.rs`, `export.rs`, `bodies.rs` | `TableClient` |
@@ -416,6 +441,9 @@ footer does not open. HTTP trailers are not used.
 - A frame is cached by its digest until its retention ends, and a 304 or
   200 follows a successful `projection` call
   (`surface.http.frame-cache`).
+- A `Watermarked` response carries its revision as its `ETag`, and a
+  matching `If-None-Match` after a successful read is `304`
+  (`surface.http.revision-etag`).
 - Every other response is `no-store` (`surface.http.responses-not-shared`).
 - An export's status is final once sent, and its trailer records any later
   failure (`surface.http.export-download`).

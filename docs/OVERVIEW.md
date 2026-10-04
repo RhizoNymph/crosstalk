@@ -90,10 +90,13 @@ Overview:
       Crates crosstalk-analysis, crosstalk-topology and crosstalk-surface.
       L6 analysis (embeddings, topics, the topic-model version history with
       sizes, lineage, pins and retention, paged search, stored projection
-      jobs fitted in the background, built-in and user alert rules with
-      their sinks, triage), L7 topology (edge and access buckets per time
-      window, graphs with node metadata, the channel-centred graph, time
-      series, and the watermark before which every bucket is final), L8
+      jobs fitted in the background and extended with settled points
+      placed onto the fit, built-in and user alert rules with their sinks,
+      triage), L7 topology (edge and access buckets per time window, graphs
+      with node metadata, the channel-centred graph, time series, the
+      watermark before which every bucket is final, a boundary of the
+      bucket width it carries, and coalesced announcements of the buckets
+      traffic changed), L8
       surface (the query API with cursor-paginated lists and linked views
       sharing one filter and one resolved topic-model version; read models
       for agents, channels and transmissions: canonical agent rows and
@@ -102,10 +105,12 @@ Overview:
       plan, batch names over one bounded id batch, transmission rows by id
       with a per-state shape, the evidence behind a transmission with
       excerpts cut from stored bodies, the overview's counts, one alert
-      and one alert rule by id; the present (the gateway's clock, L7's
-      bucket width, the export formats it writes, the topic version rules
-      are written against, the default remap threshold, the frame
-      retention); typed query and action errors, with one From impl per
+      and one alert rule by id; the present (the gateway's clock,
+      non-decreasing and never before the watermark, L7's bucket width,
+      fixed while the gateway runs, the export formats it writes, the topic
+      version rules are written against, the default remap threshold, the
+      frame retention); a content revision on every watermarked response;
+      a projection's extensions; typed query and action errors, with one From impl per
       store error behind every query and every action; the operator
       directory with a
       trusted single-user mode; operator actions with one permission each;
@@ -184,10 +189,15 @@ Overview:
     first (clock, bucket width, export formats, rule version, remap
     threshold, frame retention) to build valid requests; an export in a
     format the gateway does not write is refused before anything is read. Every store publishes an id-only
-    Changed after each committed change (agents, channels, verdicts,
-    alerts, rules, topic versions, projection jobs, the watermark), which
-    the live feed streams to the UI over SSE so it re-queries (resumable by
-    cursor, with a resync marker when a cursor is too old). Each request
+    Changed after each committed change (agents, channels including
+    listing changes caused by traffic, verdicts, alerts, rules, topic
+    versions, projection jobs and their extensions, the watermark), and L7
+    a coalesced Changed::Traffic naming the window of buckets traffic
+    changed, which the live feed streams to the UI over SSE so it
+    re-queries (resumable by cursor, with a resync marker when a cursor is
+    too old); a followed view slides its window with the present and
+    re-reads conditionally, a watermarked response's revision being its
+    ETag. Each request
     becomes a Caller through the operator directory config defines (in
     trusted mode, the one operator with every permission). Operator actions
     flow back down: policy changes and promotions to L5, which records every
@@ -231,7 +241,8 @@ Features Index:
       supersession and operator verdicts beside the detector's state),
       aggregates (including edge and access buckets, time series, topic
       history with retention, and the watermark that marks buckets final),
-      bus events and per-layer interfaces whose async methods return Send
+      bus events (including coalesced traffic announcements) and
+      per-layer interfaces whose async methods return Send
       futures and whose associated streams are Send + 'static, so they
       can be hosted on tokio and used generically. Every stateful store
       has a spec write side (P0.6: agent lifecycle, channel traffic and
@@ -258,8 +269,10 @@ Features Index:
       merged agents and superseded channels resolved at read time; the
       channel-centred graph and graph nodes; promotion with supersession;
       stored projections and their columnar frame; verdicts and detection
-      quality; watermarked aggregates and retention; the present (clock
-      and the config a request is built with) and one rule by id; typed
+      quality; watermarked aggregates with a content revision, and
+      retention; the present (clock and the config a request is built
+      with) and one rule by id; following a view (traffic notifications,
+      listing changes, projection extensions); typed
       query and action errors with one From impl per store error, every
       action's refusals included; operator actions; the
       append-only audit log of actions, config changes and exports; and the
@@ -274,6 +287,8 @@ Features Index:
       - spec/types/interfaces/l8_surface/audit.rs
       - spec/types/interfaces/l8_surface/live.rs
       - spec/types/interfaces/l8_surface/present.rs
+      - spec/types/aggregates/projection/extension.rs
+      - spec/types/interfaces/l6_analysis/extensions.rs
     depends_on: [type_spec]
     doc: docs/features/query_surface.md
   read_models:
@@ -327,7 +342,9 @@ Features Index:
       objects, adjacently tagged enums ({"type", "data"}) and all-unit
       enums as strings, entity ids (and ConnectionId) as ULID text, digests
       as lower-case hex, timestamps as RFC 3339 UTC at microsecond
-      precision, durations as whole microseconds in _micros fields, floats
+      precision, a watermark as its time and bucket width, a watermarked
+      response with its content revision, durations as whole microseconds
+      in _micros fields, floats
       only behind checked finite types, id-keyed maps as BTreeMaps in id
       order; strict decoding (unknown fields and variants refused, three
       documented leniencies that change no data); checked types decoded
@@ -394,13 +411,15 @@ Features Index:
       the status of every QueryError, ActionError and AuthError, the
       caller from a bearer token or the __Host-crosstalk-session cookie
       only (401 AuthError otherwise), SSE resume and framing, projection
-      frame caching by digest, and export downloads whose trailer records
-      a failure after the status.
+      and extension frame caching by digest, conditional reads of
+      watermarked responses by their revision (ETag, 304), and export
+      downloads whose trailer records a failure after the status.
     entry_points:
       - spec/types/interfaces/l8_surface/http.rs
       - spec/types/interfaces/l8_surface/http/routes.rs
       - spec/types/interfaces/l8_surface/http/status.rs
       - spec/types/interfaces/l8_surface/http/auth.rs
+      - spec/types/interfaces/l8_surface/http/revision.rs
     depends_on: [query_surface, read_models, export, wire_contract]
     doc: docs/features/http_api.md
   store:
@@ -536,12 +555,13 @@ Features Index:
       catalog (TopicCatalog and TopicLifecycle: fit lifecycle, lineage,
       assignments, sizes, pins and retention, publishing its drops), exact
       search and projection sampling (SearchIndex, SearchCorpus,
-      ProjectionSource), projection jobs with leases and frame retention,
+      ProjectionSource, extension samples), projection jobs with leases,
+      frame retention and extensions (ProjectionExtensions),
       the alert store (AlertRuleStore, AlertTriage, AlertRuleMaintenance,
       AlertActions, AlertReads) in one transaction scope, the edge store
       computed from stored contributions (activation, watermark, drops,
       graph, totals, channel-centred graph, drill-down, agent traffic,
-      series), the append-only audit log, the OperatorStore and the
+      series, coalesced traffic announcements), the append-only audit log, the OperatorStore and the
       SinkRegistry, and Fake* doubles of the computational traits. Every
       store shares one id sequence, one mpsc outbox, one cursor book and
       pager (crates/memory/src/support) and one harness runner

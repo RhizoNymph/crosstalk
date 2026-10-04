@@ -25,7 +25,7 @@
 //! from the critical section that makes each change.
 //!
 //! **Traffic.** Each write that changes a readable bucket widens the span of
-//! changed buckets ([`EdgeState::changed`]) in its critical section: a new
+//! changed buckets (`EdgeState::changed`) in its critical section: a new
 //! contribution of an activated version, a new access, and a switch of the
 //! active version (every bucket of both versions). `announce_traffic`
 //! publishes `Changed::Traffic` with the span and clears it, at most once

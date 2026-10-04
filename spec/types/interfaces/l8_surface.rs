@@ -242,10 +242,11 @@ pub trait QueryApi {
     /// supersession (the UI's banner to the channel in force), not with the
     /// channel it resolves to. Counts are over `window` (all time when
     /// `None`: [`BucketWidth::all_time`] of L7's width), as for a
-    /// `channels` row, and an unaligned window is refused as there.
+    /// `channels` row, and an unaligned window is refused as there. `None`
+    /// for an unknown channel. The watermark is read from L7 before the
+    /// registry and the buckets.
     ///
-    /// [`BucketWidth::all_time`]: crate::aggregates::series::BucketWidth::all_time `None` for an unknown channel. The watermark is read from
-    /// L7 before the registry and the buckets.
+    /// [`BucketWidth::all_time`]: crate::aggregates::series::BucketWidth::all_time
     fn channel(
         &self,
         caller: &Caller,

@@ -180,7 +180,11 @@ The types follow data through the stack:
    confirmation of a transmission whose stored route names it, late or
    not, advances the detection of the channel it resolves to
    (`TrafficDetection::Active::last_transmission` on the superseding
-   channel), as read-time resolution counts the route there. `ChannelRegistry::promotion_coverage` answers
+   channel), as read-time resolution counts the route there. A
+   confirmation announces the channel (`Changed::Channel`) only when it
+   changes the channel's `ListingKey`, everything a channel list's filter
+   reads (a first confirmation, or one after dormancy); one that only
+   advances `last_transmission` is announced by L7's `Changed::Traffic`. `ChannelRegistry::promotion_coverage` answers
    the surface's promotion preview without changing anything: it runs the
    same `promotion::plan` over the same stored channels (`promotion::coverage`)
    and splits every resource the channel and the channels it would supersede
@@ -222,11 +226,22 @@ The types follow data through the stack:
    and reports the topic-model version it resolved (`SearchResults`); its
    write side is `SearchCorpus` (`l6_analysis/corpus.rs`: `index` an
    `IndexedTransmission`, `remove`, `judge`, `set_model`, `drop_model`).
+   A transmission between two ids later merged into one agent is a hit
+   like any other, as projections sample it and topic sizes count it.
    Projection jobs go through the `ProjectionStore`: a fitter claims the
    oldest queued job, reads its `Sample` from the `ProjectionSource`, lays it
    out with the seeded, deterministic `LayoutFitter`, and stores the
    `ProjectionFrame` (see [query_surface.md](query_surface.md#projections));
-   a frame that does not belong to its job is `FrameMismatch`. `AlertRuleEval`s turn envelopes into
+   a frame that does not belong to its job is `FrameMismatch`. A ready
+   projection whose fit read the provisional tail grows by extensions
+   (`aggregates/projection/extension.rs`, `l6_analysis/extensions.rs`):
+   an extender reads the next extension's place in the chain
+   (`ProjectionExtensions::next_extension`), samples the settled
+   transmissions of its range that nothing placed yet
+   (`ProjectionSource::extension_sample`), places them onto the fit
+   (`LayoutFitter::place` over the fit's embeddings,
+   `ProjectionSource::embeddings`) and stores them (`extend`, which checks
+   the chain and every point and publishes `Changed::Projection`). `AlertRuleEval`s turn envelopes into
    `AlertDraft`s, which `AlertTriage` opens or deduplicates
    (`TriageOutcome`), or drops as `RuleInactive` when the rule stopped
    evaluating, and suppresses on sanctioning or rule disabling, and on a
@@ -248,7 +263,9 @@ The types follow data through the stack:
    manage rules through `AlertRuleStore`: `create` resolves a `UserRule`
    into a current `RuleDefinition` (a watched-topic rule must name the
    current topic version and existing topics, and takes the configured
-   default remap threshold when it has none; a semantic query's text is
+   default remap threshold when it has none; any other version, one the
+   catalog never had included, is `TopicVersionNotCurrent`, checked
+   before the topics; a semantic query's text is
    embedded and stored with its embedding, which carries the model) and
    returns the new id; `update` replaces a user rule's name, definition and
    sinks, and on a stale rule retargets and enables it; `set_enabled`
@@ -281,7 +298,8 @@ The types follow data through the stack:
    `EdgeStore::transmissions` lists the contributions behind one edge
    (`EdgeSelector`) from the same stored rows, a page at a time
    (`EdgeTransmissionPage`), with the first page's topic version pinned in
-   the cursor. Buckets hold detector output only; the store keeps a copy
+   the cursor, over a bucket-aligned window as for `graph`, each row
+   carrying the store's copy of the transmission's current verdict. Buckets hold detector output only; the store keeps a copy
    of current verdicts (`EdgeStore::judge`) and subtracts false detections
    at query time when the filter excludes them. Activation deletes nothing;
    a version's buckets go only on `TopicVersionDropped`
@@ -290,7 +308,13 @@ The types follow data through the stack:
    (`EdgeStore::advance_watermark`); the store publishes `WatermarkAdvanced`
    on each strict advance, and refuses a contribution into a final bucket
    (`LateContribution`). Graph, totals, series and drill-down results come
-   back `Watermarked`. `EdgeStore::apply_access` counts each `AccessRecorded`
+   back `Watermarked`, with the revision of their content
+   (`DataRevision`). A `Watermark` carries its bucket width and is built
+   only on one of its boundaries. Every write that changes a readable
+   bucket (`apply` of an activated version, `apply_access`, a switch by
+   `activate`) widens the span of changed buckets in its transaction, and
+   `EdgeStore::announce_traffic` publishes it as `Changed::Traffic` at
+   most once per `TrafficCoalesce` interval. `EdgeStore::apply_access` counts each `AccessRecorded`
    into an `AccessEdge` bucket (agent, channel, op, bucket), idempotent on
    the access id, and `EdgeStore::channel_topology` answers the
    channel-centred graph. `EdgeStore::agent_traffic` gives listed agents'
@@ -330,8 +354,8 @@ The types follow data through the stack:
   publishes, from its transaction's outbox, `Changed` for every entity it
   changed and the bus events of decisions taken inside the store (merges,
   promotions, verdict records, triage outcomes, rules going stale,
-  retention drops, edge activation, watermark advances), and returns a
-  typed outcome; no store method returns an event for its caller to
+  retention drops, edge activation, watermark advances, coalesced traffic
+  announcements, projection extensions), and returns a typed outcome; no store method returns an event for its caller to
   publish. Events announcing a consumer's own computation (a lookup's
   `New` behind `ChannelDiscovered`, correlator updates, classifications,
   new evidence behind `AgentSeen`) are the consumer's, published once the
@@ -387,7 +411,7 @@ The types follow data through the stack:
 | `spec/types/ids.rs` | Typed ids, and their wire text | `AgentId`, `ExchangeId`, `SpanId`, `ChannelId`, `TransmissionId`, … `AuditId`, `MergeId`, `ProjectionId`, `SinkId`, `ConfigHash`, `MessageHash`, `PromptHash`, `CredentialHash`, `AccountHash`; every entity id's `ulid_text` (Crockford base32) and `from_ulid_text`, `InvalidUlidText`; `EntityId` (every entity id and `ConnectionId`, for minting) |
 | `spec/types/ids/mint.rs` | The ULID generator ([spec_primitives.md](spec_primitives.md)) | `UlidGenerator` (`next_ulid`, `mint`), `RandomSource`, `SeededRandom` (`new`, `from_entropy`), `UlidExhausted`, `ulid_millis`, `MAX_ULID_MILLIS` |
 | `spec/types/ids/secret.rs` | The deployment secret and the keyed hasher ([spec_primitives.md](spec_primitives.md)) | `DeploymentSecret` (`new`, `from_hex`, `version`; `InvalidSecret`), `KeyedHasher` (`new`, `rotating`, `credential`, `account`; `InvalidRotation`), `SecretDigests` |
-| `spec/types/support.rs` | Shared building blocks, each with its wire form | `NonEmpty` (`EmptyList`), `NonBlank`, `DisplayText` (checked), `QueryText` (checked: trimmed, non-empty, at most `MAX` characters, line breaks allowed; `InvalidQueryText`), `Capped` (checked: at most `MAX` shown, exact total), `Change`, `Timestamp`, `Clock` (the injected wall clock, `now`; `SystemClock` reads the OS clock; see [sim.md](sim.md)), `TimeWindow`, `ByteRange`, `Blake3` (`of`, `to_hex`, `from_hex`, `InvalidHex`), `hex`, `from_hex`, `Similarity`, `Share` (`ShareOutOfRange`), `Watermark` |
+| `spec/types/support.rs` | Shared building blocks, each with its wire form | `NonEmpty` (`EmptyList`), `NonBlank`, `DisplayText` (checked), `QueryText` (checked: trimmed, non-empty, at most `MAX` characters, line breaks allowed; `InvalidQueryText`), `Capped` (checked: at most `MAX` shown, exact total), `Change`, `Timestamp`, `Clock` (the injected wall clock, `now`; `SystemClock` reads the OS clock; see [sim.md](sim.md)), `TimeWindow` (`hull`, `meets`), `ByteRange`, `Blake3` (`of`, `to_hex`, `from_hex`, `InvalidHex`), `hex`, `from_hex`, `Similarity`, `Share` (`ShareOutOfRange`), `Watermark` (checked: a boundary of the `BucketWidth` it carries; `new`, `floor`, `epoch`; `OffBoundary`) |
 | `spec/types/observed/client.rs` | Ingress, upstream, credential and harness facts | `IngressMode`, `Upstream`, `UpstreamKind`, `Dialect`, `CredentialScheme`, `CredentialRef`, `HarnessClaim`, `HarnessIds`, `RequestClass`, `ClientContext`, `EndpointKind` |
 | `spec/types/observed/message.rs` | Canonical messages | `Message` (`new`; decoded only with its body's hash, `MessageHashMismatch`), `MessageBody` (serde in its encoding's shape), `Role`, `AssistantPart`, `UserPart`, `Reasoning` (`Visible { text, signature }`, `Opaque`), `Media`, `MediaBlob` (checked: hash of its bytes; `InvalidMediaBlob`), `ToolCall`, `ToolArguments`, `CanonicalJson`, `ToolResult`, `Unknown`, `PartRef` |
 | `spec/types/observed/message/encoding.rs`, `encoding/mirror.rs` | The canonical encoding of a body and its hash ([spec_primitives.md](spec_primitives.md)) | `encode`, `decode` (`DecodeError`), `hash`, `hash_bytes`, `message` |
@@ -409,15 +433,15 @@ The types follow data through the stack:
 | `spec/types/derived/flow/channel/mod.rs` | Channels, promotion and supersession | `Channel` (`canonical`), `ChannelOrigin` (`promoted`, `superseded`, `seed`, `detection_kind`), `Supersession`, `NotPromotable`, `NotSupersedable`, `Declaration`, `DeclaredHistory`, `Seed` |
 | `spec/types/derived/flow/channel/detection.rs` | Channel detection lifecycle | `DeclaredDetection`, `TrafficDetection`, `DetectionKind` |
 | `spec/types/derived/flow/channel/policy.rs` | Channel policy, its history and traffic routing | `Policy`, `Decision`, `PolicyAuthor`, `PolicyKind`, `PolicyDecision` (checked from `Policy`), `PolicyHistory` (checked), `Recorded`, `TrafficVerdict` |
-| `spec/types/aggregates/edge.rs` | Topology edges, their totals and their drill-down | `EdgeKey`, `TopicSlot`, `EdgeStats`, `Edge`, `Weighting`, `RouteKind`, `TopologyGraph` (checked: built only by `new` from `TopologyGraphParts`, its wire shape; accessors `window`, `weighting`, `topic_version`, `nodes`, `edges`, `into_parts`; `InvalidGraph`), `EdgeTotals` (`of`), `EdgeSelector`, `EdgeTransmission`, `EdgeTransmissionPage`; re-exports `TopologyFilter` |
-| `spec/types/aggregates/series.rs` | Time series over the edge table | `BucketWidth`, `SeriesStep`, `SeriesGrid`, `SeriesGrouping`, `SeriesEdge`, `Series`, `SeriesGroups`, `TopologySeries`, `TopologyGraph::total`, `Weighting::stat`, `RouteKind::of` |
+| `spec/types/aggregates/edge.rs` | Topology edges, their totals and their drill-down | `EdgeKey`, `TopicSlot`, `EdgeStats`, `Edge`, `Weighting`, `RouteKind`, `TopologyGraph` (checked: built only by `new` from `TopologyGraphParts`, its wire shape; accessors `window`, `weighting`, `topic_version`, `nodes`, `edges`, `into_parts`; `InvalidGraph`), `EdgeTotals` (`of`), `EdgeSelector`, `EdgeTransmission` (with its current `verdict`), `EdgeTransmissionPage`; re-exports `TopologyFilter` |
+| `spec/types/aggregates/series.rs` | Time series over the edge table | `BucketWidth` (`is_boundary`, `all_time`), `SeriesStep`, `SeriesGrid`, `SeriesGrouping`, `SeriesEdge`, `Series`, `SeriesGroups`, `TopologySeries`, `TopologyGraph::total`, `Weighting::stat`, `RouteKind::of` |
 | `spec/types/aggregates/topic.rs` | Embeddings and topics | `Embedding`, `EmbeddingModel`, `Topic` (term weights `Finite`), `TopicModelVersion` (a wire request), `TopicAssignment`, `Assignment` (neither on the wire) |
 | `spec/types/aggregates/topic_history.rs` | Topic-model versions, sizes and lineage | `TopicVersionStatus`, `CompletedFit`, `FitRecord`, `TopicVersionInfo` (`with_retention`), `TopicVersionHistory`, `TopicSize`, `TopicSizes`, `LineageLink`, `LineageEntry`, `TopicLineage` (`remap` to a `TopicWatch`), `RemapError` |
 | `spec/types/aggregates/alert/rules.rs` | Alert rules (re-exported from `aggregates::alert`) | `BuiltinRule`, `UserRule` (a wire request), `RuleDefinition`, `RuleName`, `RuleQueryText` (a semantic rule's text, at most `RULE_QUERY_MAX_CHARS`), `AlertRuleConfig`, `SemanticQuery`, `TopicWatch`, `QueryWatch`, `StaleReason`, `ContentRule`, `AlertRule`, `AlertRuleKind`, `AlertRuleDef` (checked, decoded through `builtin` or `load`; `evaluates`, `set_enabled` refusing a stale rule with `StaleRule`, `update`, `remap`, `embedding_model_changed`), `InvalidRuleDef`, `AlertRuleSet`, `RuleStatus`, `RuleRevision` |
 | `spec/types/aggregates/alert/mod.rs` | Alerts | `AlertSubject`, `AlertDraft`, `TriageOutcome` (incl. `OperatorRejected`), `Alert`, `AlertState` (`kind`, `is_active`), `AlertStateKind` (`ALL`, `is_active`; re-exported by L8), `SuppressReason` (incl. `OperatorRejected`), `AlertRevision` |
 | `spec/types/events/mod.rs` | Bus envelope and subjects | `Envelope`, `BusEvent`, `Subject` |
 | `spec/types/events/{ingest,detect,insight}.rs` | Events by producing layer | `IngestEvent` (including `AgentMerged`, `AgentUnmerged`, `AgentRenamed`), `ConversationDelta`, `DetectEvent` (including `VerdictSet`), `InsightEvent` (including `AlertChanged`, `AlertRuleChanged`, `TopicVersionActivated`, `TopicVersionDropped`, `WatermarkAdvanced`) |
-| `spec/types/interfaces/l0_ingress.rs` … `l7_topology.rs` | One module per pipeline layer | the traits listed in the data flow above, and their error enums: `IdentityResolver::merge`, `unmerge`, `rename` and `resolve` (over derived evidence), `EvidenceDeriver`, `AgentDirectory`, `ClaimStore`, `ResolveError` (with `MergeIntoSelf`, `of_conflict`), in `l3_reconstruction/agents.rs` `AgentReads`, `ActivityStore`, `AgentReadError`, and in `l3_reconstruction/lifecycle.rs` `AgentLifecycle` (`NewAgent`, `AgentOrigin`, `Advance`, `AgentLifecycleError`) (L3); `ChannelDirectory`, `ChannelRegistry::declare`, `set_policy`, `policy_history`, `promote` (`Promoted`, `PromoteError`), `promotion_coverage` and `resource_use`, in `l5_flow/channels.rs` `ChannelTraffic` (`DetectionUpdate`, `TrafficError`) and `ChannelReads`, in `l5_flow/transmissions.rs` `TransmissionStore` (`TransmissionStoreError`) (L5); `AlertTriage::transmission_judged`, `TopicCatalog` (with `pin`, `unpin`, `enforce_retention`, paged `topics`), in `l6_analysis/lifecycle.rs` `TopicLifecycle` (`StoredAssignment`, `CatalogActivation`, `TopicLifecycleError`), in `l6_analysis/corpus.rs` `SearchCorpus` (`IndexedTransmission`, `CorpusError`), in `l6_analysis/alerts.rs` `AlertRuleMaintenance`, `AlertActions` (`AlertActionError`) and `AlertReads` (`AlertReadError`), `SearchIndex` (paged), `ProjectionStore`, `ProjectionSource`, `LayoutFitter`, `Sample` (its rows carry a `PointRoute`), `SearchError`, `ProjectionStoreError`, `ProjectionJobError`, `AlertRuleStore`, `RuleError` (incl. `Stale`) (L6); `EdgeStore::judge`, `apply_access` (`AccessContribution`), `version_ready`, `activate` (`Activation`), `totals`, `channel_topology`, `agent_traffic`, `series`, `transmissions`, `drop_version`, `watermark`, `advance_watermark`, `FrontierSource`, `NodeFacts` (`AgentFacts`, `ChannelFacts`), `WatermarkRead`, `EdgeError` (writes) and `EdgeQueryError` (reads) (L7). L8 is in [query_surface.md](query_surface.md) |
+| `spec/types/interfaces/l0_ingress.rs` … `l7_topology.rs` | One module per pipeline layer | the traits listed in the data flow above, and their error enums: `IdentityResolver::merge`, `unmerge`, `rename` and `resolve` (over derived evidence), `EvidenceDeriver`, `AgentDirectory`, `ClaimStore`, `ResolveError` (with `MergeIntoSelf`, `of_conflict`), in `l3_reconstruction/agents.rs` `AgentReads`, `ActivityStore`, `AgentReadError`, and in `l3_reconstruction/lifecycle.rs` `AgentLifecycle` (`NewAgent`, `AgentOrigin`, `Advance`, `AgentLifecycleError`) (L3); `ChannelDirectory`, `ChannelRegistry::declare`, `set_policy`, `policy_history`, `promote` (`Promoted`, `PromoteError`), `promotion_coverage` and `resource_use`, in `l5_flow/channels.rs` `ChannelTraffic` (`DetectionUpdate`, `TrafficError`) and `ChannelReads`, in `l5_flow/transmissions.rs` `TransmissionStore` (`TransmissionStoreError`) (L5); `AlertTriage::transmission_judged`, `TopicCatalog` (with `pin`, `unpin`, `enforce_retention`, paged `topics`), in `l6_analysis/lifecycle.rs` `TopicLifecycle` (`StoredAssignment`, `CatalogActivation`, `TopicLifecycleError`), in `l6_analysis/corpus.rs` `SearchCorpus` (`IndexedTransmission`, `CorpusError`), in `l6_analysis/alerts.rs` `AlertRuleMaintenance`, `AlertActions` (`AlertActionError`) and `AlertReads` (`AlertReadError`), `SearchIndex` (paged), `ProjectionStore`, `ProjectionSource` (`sample`, `extension_sample`, `embeddings`), `LayoutFitter` (`fit`, `place`), in `l6_analysis/extensions.rs` `ProjectionExtensions` (`ExtensionError`, `FitModel`), `Sample` (its rows carry a `PointRoute`), `SearchError`, `ProjectionStoreError`, `ProjectionJobError`, `AlertRuleStore`, `RuleError` (incl. `Stale`) (L6); `EdgeStore::judge`, `apply_access` (`AccessContribution`), `announce_traffic` (`TrafficCoalesce`), `version_ready`, `activate` (`Activation`), `totals`, `channel_topology`, `agent_traffic`, `series`, `transmissions`, `drop_version`, `watermark`, `advance_watermark`, `FrontierSource`, `NodeFacts` (`AgentFacts`, `ChannelFacts`), `WatermarkRead`, `EdgeError` (writes) and `EdgeQueryError` (reads) (L7). L8 is in [query_surface.md](query_surface.md) |
 | `spec/types/tests/` | Invariant tests: `observed.rs`, `infrastructure.rs`, `agents.rs` (a reference merge table and a seeded random walk over merges and reverts), `provenance.rs`, `flow.rs`, `policy.rs`, `rules.rs` (built-in and user rules), `aggregates.rs`, `series.rs`, `topic_history.rs`, `support.rs`, `encoding/` (the message encoding and canonical JSON: pinned vectors in `tests/golden/encoding/`, round trips, the exact-inverse decode, RFC 8785), `secrets.rs` (keyed digests, rotation overlaps, a secret never shown), `minting.rs` (ULID monotonicity and uniqueness); the surface's tests are listed in [query_surface.md](query_surface.md), [read_models.md](read_models.md) and [export.md](export.md); the wire contract's (`tests/wire/`, with goldens in `tests/golden/`) in [wire_contract.md](wire_contract.md) | — |
 | `spec/types/tests/send.rs`, `tests/send/{pipeline,detection,surface}.rs` | Compile-time check that every async trait method's future is `Send` and every associated stream or handle `Send + 'static`: an uninhabited `Dummy` implementing each trait with `async fn`, and one check function generic over each trait | `Dummy`, `assert_send`, `assert_send_static`, `arg` (test-only) |
 | `spec/invariants/` | One TOML file per invariant, with its evidence (see its README) | — |
@@ -563,6 +587,22 @@ The types follow data through the stack:
   evaluates only when enabled and current.
   Once a disable returns, the rule has no active alerts and triage opens
   none for it.
+- Every `Watermark` is a boundary of the bucket width it carries, on
+  every path a value is built or decoded by
+  (`topology.watermark.on-bucket-boundary`); every `Watermarked` carries
+  the BLAKE3 revision of its watermark and value
+  (`surface.watermarked.revision-of-content`).
+- Every committed change to a readable edge or access bucket is covered
+  by a `Changed::Traffic` published after it, at most one per coalescing
+  interval (`topology.traffic.every-change-announced`,
+  `topology.traffic.announced-coalesced`); every channel listing change is
+  announced, and a confirmation that only advances `last_transmission` is
+  not (`flow.channel.listing-change-announced`).
+- A projection's extensions are a gapless chain of adjacent ranges from
+  its fit's watermark, each settled and within the room left, never
+  repeating a placed transmission, joined only with their own frames,
+  announced when stored and expiring with the frame
+  (`analysis.projection.extension-*`).
 - The edge store publishes `TopicVersionActivated { version, previous }`
   exactly once per switch, from the transaction in which
   `EdgeStore::activate` switches graph and series queries (it returns

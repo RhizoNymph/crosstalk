@@ -110,12 +110,29 @@ job is `ready` fetches its frame bytes, decodes them with
 same bytes for the canvas) and joins the two with `Projection::new`, which
 refuses a frame whose header disagrees with the job (id, topic version,
 watermark, limit, counts). `a_projection_travels_as_info_json_and_frame_bytes`
-pins that round trip. The frame is format 2: its channels table and
+pins that round trip. The frame is format 3: its channels table and
 channel column let the canvas colour points by channel from the bytes
-alone, and one `channel_names` batch over the table names them; a decoder
-refuses format 1. The routes (`GET /projections/{id}` and
+alone, and one `channel_names` batch over the table names them; its
+header holds the watermark's time and bucket width, decoded through
+`Watermark::new`; a decoder refuses formats 1 and 2. The routes (`GET /projections/{id}` and
 `GET /projections/{id}/frame`), the frame's ETag and caching, and the
 not-ready status are the [HTTP API](../http_api.md#projection)'s.
+
+## Projection extensions
+
+An extension travels like a projection, in two halves: its record is the
+JSON `ExtensionInfo` (`projection_extensions` pages them,
+`{"items": [..], "next": ..}`; goldens `projections/extension_info` and
+`projections/extensions_page`), decoded through `ExtensionInfo::new`, so a
+range past its watermark, a watermark after the placement, a point count
+other than `min(matching, capacity)` or no point is refused; its points are
+a frame of the same format (`projection_extension`, octet-stream), whose
+sample size is the extension's capacity. `ProjectionExtension::new` joins
+them, refusing a frame of another projection, version, watermark,
+capacity or count, or with a point confirmed outside the range.
+`ExtensionInfo` is server-stamped (`wire/authority.rs`). The extension
+number `ExtensionSeq` is a request: a bare number (golden
+`projections/extension_seq`), `0` refused, a path segment in decimal.
 
 ## Bus events
 

@@ -182,8 +182,10 @@ histories, resources (each on one channel) and accesses.
   `set_detection` returns `Applied` or `Unchanged` and refuses a frozen
   (superseded) channel and `Unused` off `AwaitingTraffic`; `confirm`
   advances the canonical channel's detection to `Active` (keeping `since`
-  when already active) and leaves a superseded channel's frozen. Each
-  refusal is a `TrafficError` and changes nothing.
+  when already active) and leaves a superseded channel's frozen, announcing
+  the channel only when its `ListingKey` changed (a first confirmation,
+  or one after dormancy), never for an advance of `last_transmission`
+  alone. Each refusal is a `TrafficError` and changes nothing.
 - `ChannelReads`: `channel` returns the stored record (a superseded
   channel as itself); `channels` pages the channels `ChannelFilter::matches`
   keeps, newest id first, its cursor bound to the filter.
@@ -360,7 +362,15 @@ caught (the harness returns `ModelMismatch::Failed`).
   buckets), the drill-down, agent traffic (the graph's node counts) and
   series (the fold cut into grid steps) are all built from it, and the
   results pass the spec's checked constructors (`TopologyGraph::new`,
-  `BipartiteGraph::new`, `TopologySeries::new`).
+  `BipartiteGraph::new`, `TopologySeries::new`). The drill-down refuses an
+  unaligned window and gives each row the verdict copy's current verdict.
+  Results are `Watermarked::new`, which computes their revision. The
+  watermark starts at `Watermark::epoch` of the store's width. A new
+  contribution of an activated version, a new access and a switch by
+  `activate` (every bucket of both versions) widen the span of changed
+  buckets in the same critical section; `announce_traffic` publishes it as
+  `Changed::Traffic` and clears it at most once per
+  `EdgeStoreConfig::traffic_coalesce`.
 - **Search.** Scores depend on the query, the model and the document
   only: text is the fraction of the query's distinct terms (maximal
   alphanumeric runs, lower-cased) the document contains; semantic is the
@@ -371,14 +381,26 @@ caught (the harness returns `ModelMismatch::Failed`).
   with an embedding of the spec's model, keep the `limit` smallest seeded
   BLAKE3 keys (ties to the smaller id), and read the watermark from a
   `WatermarkRead`. Each row's route is a `PointRoute`, its channel
-  resolved through supersession when the sample is read.
+  resolved through supersession when the sample is read. An extension's
+  sample is the same over its range, leaving out the transmissions it is
+  told were placed and keeping the room it is given; `embeddings` reads the
+  fit's vectors, refused once their model is dropped. A transmission
+  between two ids merged into one agent is a hit like any other.
+  `FakeLayoutFitter::place` puts a new point at the coordinates of the most
+  similar fitted embedding.
 - **Projection jobs.** Jobs move only through the spec's `ProjectionInfo`
   transitions. `claim` takes the oldest queued job by (`requested_at`, id)
   and records a lease; `requeue_lapsed` returns every fitting job whose
   lease ended before `now`, keeping its age; `complete` builds the `Fitted`
   record from the job's start and the frame's header and joins them with
   `Projection::new`; `expire` drops the frames fitted more than the
-  retention before `now`.
+  retention before `now`, with their extensions. As `ProjectionExtensions`
+  the store follows the spec's chain (`NextExtension::after_fit`, then
+  `after` each stored extension), builds each record from the chain, the
+  range, the frame's header and the time, joins it with its frame
+  (`ProjectionExtension::new`), refuses a point the fit or an earlier
+  extension placed, and publishes `Changed::Projection`; reads fail as
+  `projection` does and list newest first after the number given.
 - **Alerts.** Rules, alerts and triage's verdict copy share one lock.
   Triage re-reads the draft's rule (`AlertRuleDef::evaluates`) and the
   verdict copy, deduplicates on (rule, stored subject) among open and
@@ -437,14 +459,14 @@ harness catches it, so none is vacuous.
 | `analysis/catalog.rs` | The topic catalog: `TopicCatalog` and `TopicLifecycle` (history, topics, lineage, assignments, retention) | `InMemoryTopicCatalog`, `CatalogConfig`, `TopicVersions` |
 | `analysis/lineage.rs` | The lineage stored when a fit returns | `lineage_between`, `LineageError` |
 | `analysis/search.rs` | Exact search and `SearchCorpus`, the verdict copy, projection sampling | `InMemorySearchIndex`, `InMemoryProjectionSource`, `FixedWatermark`, `ManualWatermark` (spec `WatermarkRead`s), `text_score`, `terms`, `sample_key` |
-| `analysis/projection.rs` | Projection jobs, leases and frames (`FrameMismatch` for a frame of another job) | `InMemoryProjectionStore`, `ProjectionConfig`, `plus` |
+| `analysis/projection.rs` | Projection jobs, leases, frames and extensions (`FrameMismatch` for a frame of another job; `ProjectionExtensions`) | `InMemoryProjectionStore`, `ProjectionConfig`, `plus` |
 | `analysis/alerts/mod.rs` | The alert store's state, `AlertReads` and commits; reads transmission routes from a `MemoryVerdicts` | `InMemoryAlertStore`, `AlertStoreConfig`, `CommitRefused`, `is_active`, `state_kind` |
 | `analysis/alerts/rules.rs` | `AlertRuleStore`; `AlertRuleMaintenance` (remap on version ready, model changes) | — |
 | `analysis/alerts/triage.rs` | `AlertTriage`; `AlertActions` (acknowledge and resolve) | — |
 | `analysis/fakes.rs` | Deterministic doubles | `FakeEmbedder`, `FakeTopicModel`, `FakeLayoutFitter`, `FakeRuleContext`, `fake_model` |
 | `analysis/aliases.rs` | Merges and supersessions a test sets | `StaticDirectory`, `Directories`, `AliasError` |
 | `analysis/support.rs` | The similarity every score uses | `similarity` |
-| `topology/store.rs` | The edge store's state and writes (`version_ready`, `activate`, the watermark); `WatermarkRead` | `InMemoryEdgeStore`, `EdgeStoreConfig`, `ManualFrontier`, `bucket_of` |
+| `topology/store.rs` | The edge store's state and writes (`version_ready`, `activate`, the watermark, traffic announcements); `WatermarkRead` | `InMemoryEdgeStore`, `EdgeStoreConfig`, `ManualFrontier`, `bucket_of` |
 | `topology/reads.rs` | `EdgeStore` | — |
 | `topology/fold.rs` | The fold, edges, nodes, access edges | `edges`, `nodes`, `route_key`, `kind_index` |
 | `topology/env.rs` | What the edge store reads from other stores | `TopologyEnv`, `Env`, `StaticNodes` (a spec `NodeFacts`), `agent_facts`, `channel_facts` |
@@ -478,7 +500,12 @@ bugs in `model/mutants.rs`.
 - The evidence these tests provide for invariants that name
   `crosstalk_analysis::`, `crosstalk_topology::` or `crosstalk_surface::`
   paths is not flipped: those paths belong to the layer crates. The
-  equivalent reference tests here are candidates for them.
+  equivalent reference tests here are candidates for them. The
+  follow-mode invariants (traffic announcements, listing changes,
+  projection extensions, the drill-down's alignment and verdicts, search
+  over merged pairs, rules on an unknown version; INV-872 to INV-889) name
+  these reference tests (`crosstalk_memory::...`) as their unit or
+  property evidence, beside a pending layer-crate test where one applies.
 
 ### Behaviour the spec leaves open, as the reference decides it
 

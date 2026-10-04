@@ -38,13 +38,13 @@ fn pipeline_harness() -> HarnessConfig {
 }
 use crate::reconstruct::MemoryAgents;
 
-fn at(micros: u64) -> Timestamp {
+pub(super) fn at(micros: u64) -> Timestamp {
     Timestamp::from_micros(micros)
 }
 
-type Registry = MemoryChannels<MemoryAgents>;
+pub(super) type Registry = MemoryChannels<MemoryAgents>;
 
-async fn registry() -> (Registry, UnboundedReceiver<BusEvent>) {
+pub(super) async fn registry() -> (Registry, UnboundedReceiver<BusEvent>) {
     let Ok(agents) = directory().await else {
         panic!("directory");
     };
@@ -58,7 +58,7 @@ fn first_access(n: u8) -> AccessId {
 }
 
 /// Discover channel `c` seeded by resource `r`.
-async fn discover(registry: &mut Registry, c: u8, r: u8) {
+pub(super) async fn discover(registry: &mut Registry, c: u8, r: u8) {
     assert_eq!(
         registry
             .discover(channel(c), resource(r), first_access(r))
@@ -77,7 +77,7 @@ fn promotion(p: u8, time: u64) -> Promotion {
     )
 }
 
-async fn stored(registry: &Registry, id: ChannelId) -> Channel {
+pub(super) async fn stored(registry: &Registry, id: ChannelId) -> Channel {
     match registry.channel(id).await {
         Ok(Some(channel)) => channel,
         other => panic!("channel {id:?} not stored: {other:?}"),
@@ -607,67 +607,6 @@ async fn late_confirmation_on_a_superseded_channel_advances_its_superseder() {
             channel: channel(1),
             by: channel(0)
         })
-    );
-}
-
-/// `flow.channel.listing-change-announced`: a confirmation announces its
-/// channel exactly when it changes the channel's listing (a first
-/// confirmation, or one after dormancy), not when it only advances
-/// `last_transmission`.
-#[tokio::test]
-async fn a_confirmation_announces_only_a_listing_change() {
-    let (mut registry, mut events) = registry().await;
-    discover(&mut registry, 0, 0).await;
-    drain(&mut events);
-    let announced =
-        |events: Vec<BusEvent>| events == vec![BusEvent::Changed(Changed::Channel(channel(0)))];
-    let first = TransmissionId::from_ulid(0x7B01);
-    assert_eq!(
-        registry.confirm(channel(0), first, at(300)).await,
-        Ok(channel(0))
-    );
-    assert!(
-        announced(drain(&mut events)),
-        "observed to active is a listing change"
-    );
-    let next = TransmissionId::from_ulid(0x7B02);
-    assert_eq!(
-        registry.confirm(channel(0), next, at(400)).await,
-        Ok(channel(0))
-    );
-    assert_eq!(
-        drain(&mut events),
-        Vec::new(),
-        "only last_transmission advanced"
-    );
-    assert_eq!(
-        stored(&registry, channel(0)).await.origin.traffic(),
-        Some(&TrafficDetection::Active {
-            since: at(300),
-            last_transmission: next
-        })
-    );
-    assert_eq!(
-        registry
-            .set_detection(
-                channel(0),
-                DetectionUpdate::Traffic(TrafficDetection::Dormant {
-                    since: at(900),
-                    last_transmission: next,
-                }),
-            )
-            .await,
-        Ok(Change::Applied)
-    );
-    assert!(announced(drain(&mut events)));
-    let after = TransmissionId::from_ulid(0x7B03);
-    assert_eq!(
-        registry.confirm(channel(0), after, at(1_000)).await,
-        Ok(channel(0))
-    );
-    assert!(
-        announced(drain(&mut events)),
-        "dormant to active is a listing change"
     );
 }
 

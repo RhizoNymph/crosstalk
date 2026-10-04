@@ -101,7 +101,7 @@ node A ── NATS: Envelope JSON ──▶ node B: serde_json::from_slice::<Env
 | secret digest (`CredentialHash`, `AccountHash`) | `{"key": <secret version>, "digest": "<hex>"}` |
 | `Timestamp` | RFC 3339 UTC at fixed microsecond precision, `"2026-10-04T12:34:56.789012Z"` |
 | `std::time::Duration` | whole microseconds, a number, in a field named `<what>_micros`: `"lag_micros": 30250000` ([flow](wire/flow.md#durations)) |
-| `Watermark` | its timestamp |
+| `Watermark` | `{"at": "<timestamp>", "bucket_width": <micros>}`, decoded through `Watermark::new`: `at` must be a boundary of the width |
 | number newtype (`TopicModelVersion`, `SecretVersion`) | the number |
 | `NonZeroU16`, `NonZeroU32`, … | number; `0` is a decode error |
 | float | a number, only behind a checked type that refuses NaN and infinities (`Similarity`, `Share`, `Finite`, `Embedding`) |
@@ -112,7 +112,7 @@ node A ── NATS: Envelope JSON ──▶ node B: serde_json::from_slice::<Env
 | `Cursor<L>` | its token string (the list marker is not on the wire) |
 | `PageRequest<L>` | `{"size": 50, "after": null}` |
 | `Page<T, L>` | `{"items": [..], "next": null}` |
-| `Watermarked<T>` | `{"watermark": "<timestamp>", "value": <T>}` |
+| `Watermarked<T>` | `{"watermark": <Watermark>, "revision": "<64 hex>", "value": <T>}`; `revision` is the BLAKE3 of `{"watermark": .., "value": ..}` as compact JSON, recomputed and compared on decode |
 | checked type | the shape of its fields, decoded through its constructor |
 
 Enums whose variants are all unit are strings rather than objects
@@ -360,8 +360,8 @@ are deleted.
 
 | UI stand-in | Spec answer |
 | --- | --- |
-| `contract/present.rs`: `Present::bucket_width` | `QueryApi::present(&Caller)` (View) returns a `Present` (l8/present.rs) whose `bucket_width` equals L7's `EdgeStore::bucket_width`; a client reads it once per view instead of from a trait the backend implements |
-| `contract/present.rs`: `Present::now` | `Present::now`, the gateway's wall clock when it answered (never before the watermark) |
+| `contract/present.rs`: `Present::bucket_width` | `QueryApi::present(&Caller)` (View) returns a `Present` (l8/present.rs) whose `bucket_width` equals L7's `EdgeStore::bucket_width` and never changes while the gateway runs; a client reads it once and caches it instead of reading a trait the backend implements (follow mode's S1) |
+| `contract/present.rs`: `Present::now` | `Present::now`, the gateway's wall clock when it answered, read through `PresentClock`: never before the watermark, never before an earlier answer (follow mode's S2) |
 | `contract/formats.rs`: `ExportFormats::export_formats` | `Present::export_formats`: an `ExportFormats` (l8/export/request.rs; non-empty, distinct, in offer order, `["jsonl"]` on the wire). An export in another format is `InvalidInput(UnsupportedFormat { format })` after the permission check and before anything is read, audited as refused, so the fixture's Parquet refusal changes from `Store` to that |
 | `backend/alert_state.rs`: `kind`, `is_active` | `AlertState::kind` and `AlertState::is_active` (agg/alert/mod.rs); `AlertStateKind` moved there, still re-exported as `l8_surface::AlertStateKind`, and gained `ALL` and `is_active` |
 
@@ -387,13 +387,19 @@ branch.
 
 **Left as they are.** `ChannelNode::locator_summary` stays preformatted
 (the UI names channel nodes from `channel_names`, which it needs anyway);
-`EdgeTransmission` still has no state or verdict (a page's rows are one
-`transmissions_by_id` call away, by their ids, when a view needs them); `Watermark`'s field stays
-public, since a watermark does not know the bucket width it must align
-to, so no constructor of its own can check the boundary. The open
-semantics the UI's list names (self-edges in search, `edge_transmissions`
-alignment, `channels` over all time, a watched-topic rule on an unknown
-version) are not answered here.
+`EdgeTransmission` has no state: every row is a confirmed transmission the
+edge store aggregated, so it would be the same on every row.
+
+**Answered since** (the follow-mode spec branch):
+
+| UI workaround | Spec answer |
+| --- | --- |
+| `EdgeTransmission` has no verdict | `EdgeTransmission::verdict`: the store's copy of the current verdict, `None` when never judged or withdrawn |
+| `Watermark`'s field is public, so one off a bucket boundary can be built | `Watermark` is checked and carries its `bucket_width` (`{"at", "bucket_width"}` on the wire, the frame's header holds both, format 3); `new` refuses a time off the boundary, `floor` and `epoch` build one |
+| Self-edges in search unspecified | `SearchIndex::query` returns transmissions between two ids later merged into one agent, as projections and topic sizes keep them |
+| `edge_transmissions` alignment unspecified | refused as `InvalidInput(UnalignedWindow)` like `topology` |
+| `channels` and `channel` "all time" | `BucketWidth::all_time`: from the epoch to the last boundary with a timestamp text |
+| A watched-topic rule on an unknown version | `Conflict(TopicVersionNotCurrent)`, naming the current version, checked before the topics |
 
 ## Areas
 
@@ -434,7 +440,7 @@ is in its golden.
 | `spec/types/paging.rs` | Page sizes, cursors, page requests (requests) and pages (checked when decoded) | `InvalidPage` |
 | `spec/types/batch.rs` | `IdBatch` as an array, decoded through `IdBatch::new`; a request | — |
 | `spec/types/aggregates/alert/mod.rs` | `Alert`, `AlertState`, `AlertSubject`, `SuppressReason` (the reference area's alert inbox); rules are in `alert/rules.rs` ([analysis](wire/analysis.md)) | — |
-| `spec/types/aggregates/watermark.rs` | `Watermarked<T>` | — |
+| `spec/types/aggregates/watermark.rs` | `Watermarked<T>` (checked: its revision recomputed on decode), `DataRevision` | `InvalidWatermarked`, `Unrevisable` |
 | `spec/types/aggregates/topic.rs`, `aggregates/projection/mod.rs` | What the errors carry: `TopicModelVersion`, `EmbeddingModel`, `FitFailure`, `ProjectionStatusKind` | — |
 | `spec/types/interfaces/l8_surface.rs` | `AlertFilter` (a request), `AlertStateKind`; `agent_names` and `channel_names` as `BTreeMap`s | — |
 | `spec/types/interfaces/l8_surface/errors.rs` | The error enums, adjacently tagged | `InputError::MalformedRequest` |
@@ -444,7 +450,7 @@ is in its golden.
 | `spec/types/tests/wire/mod.rs` | The fixtures' ids and times, and the golden layout check | `id`, `ts`, `ULID_A`, `ULID_B`, `ULID_C` |
 | `spec/types/tests/wire/{ids,time,support,paging,alerts,errors,requests}.rs` | The reference area: goldens, rejections, reference values, `decode_request` | — |
 | `spec/types/tests/wire/{observed/,provenance.rs,flow/,topology/,agents.rs,bus.rs,analysis/,surface_actions/,surface_reads/}` | The areas' tests (see each [area page](#areas)) | — |
-| `spec/types/tests/golden/<area>/` | 377 goldens: 376 `.json`, 1 `.jsonl` (11 of them the HTTP binding's, under `http/`); plus `encoding/vectors.json`, the pinned message encodings ([spec_primitives.md](spec_primitives.md)) | — |
+| `spec/types/tests/golden/<area>/` | 380 goldens: 379 `.json`, 1 `.jsonl` (11 of them the HTTP binding's, under `http/`); plus `encoding/vectors.json`, the pinned message encodings ([spec_primitives.md](spec_primitives.md)) | — |
 
 ## Invariants and constraints
 
@@ -476,6 +482,10 @@ is in its golden.
   (`canonical.wire.timestamp-encoding`); durations are whole microseconds
   in `_micros` fields (`canonical.wire.duration-encoding`); every float is
   finite (`canonical.wire.finite-floats`).
+- A `Watermark` decodes only on a boundary of the width it carries
+  (`topology.watermark.on-bucket-boundary`), and a `Watermarked` only
+  with the revision its watermark and value give
+  (`surface.watermarked.revision-of-content`).
 - Every map keyed by an id is a `BTreeMap`, so one value has one encoding
   (`topology.agent-traffic.ordered-keys`, `surface.query.name-maps-ordered`).
 - A bus event's inner tag is its subject (`transport.wire.event-tag-is-subject`).

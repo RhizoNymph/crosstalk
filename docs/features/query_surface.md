@@ -34,6 +34,9 @@ for agents, channels, transmissions and the overview are in
   it builds a request (bucket width, export formats, the topic version
   rules are written against, the default remap threshold, the frame
   retention), and one alert rule by id.
+- Following a view (follow mode): the present's clock rules, traffic
+  notifications, channel listing changes caused by traffic, revisions of
+  watermarked responses, and extensions of a stored projection.
 - The append-only audit log of operator action calls, config changes and
   exports, filtered by author, subject and time.
 - Read-time resolution of merged agents and superseded channels in every
@@ -187,13 +190,14 @@ query that reads it (`events/changed.rs` has the full table):
 | `Changed` | Published by, after | `UiEvent` | Re-query |
 | --- | --- | --- | --- |
 | `Agent(AgentId)` | L3: creation (and the new agent's canonical parent), state change, merge (source, target, repointed agents), unmerge (source, former target, restored agents), for a merge or unmerge also the agents whose stored parent is one of those and the source's canonical parent, rename; not activity (claims, last seen) | `AgentChanged` | `agents`, `agent`, `agent_names` |
-| `Channel(ChannelId)` | L5: discovery, declaration, new resource, detection change, recorded policy decision; a promotion announces the promoted channel and every channel it superseded (`Changed::promotion`) | `ChannelChanged` | `channel`, `channels`, `channel_names`, `policy_history`, `channel_resources`, an open `promotion_preview`, `overview` |
+| `Channel(ChannelId)` | L5: discovery, declaration, new resource, detection change, a listing change caused by traffic (`ListingKey`: a first confirmation, or one after dormancy; not a confirmation that only advances `last_transmission`, which `Traffic` announces), recorded policy decision; a promotion announces the promoted channel and every channel it superseded (`Changed::promotion`) | `ChannelChanged` | `channel`, `channels`, `channel_names`, `policy_history`, `channel_resources`, an open `promotion_preview`, `overview` |
 | `Verdict(TransmissionId)` | L5 verdict store: a verdict set or withdrawn | `VerdictChanged` | `verdicts`, `detection_quality`, `transmissions_by_id`, views excluding false detections |
 | `Alert(AlertId)` | L6 alert store: triage (open, deduplicate, suppress), acknowledge and resolve (`AlertActions`) | `AlertChanged` | `alerts`, `alert`, `overview` |
 | `Rule(AlertRuleId)` | L6 rule store: create, update, enable or disable, turning stale | `RuleChanged` | `alert_rules` |
 | `TopicVersion(TopicModelVersion)` | L6 catalog: ready, active, superseded; pinned, unpinned, dropped | `TopicVersionReady` | `topic_versions`, then topic-scoped queries |
-| `Projection(ProjectionId)` | L6 projection store: a job ready or failed, a frame expired | `ProjectionReady` | `projection_status`, then `projection` |
+| `Projection(ProjectionId)` | L6 projection store: a job ready or failed, an extension stored, a frame expired | `ProjectionReady` | `projection_status`, then `projection` and `projection_extensions` after the last one held |
 | `Watermark(Watermark)` | L7: the watermark advancing | `Watermark` | every `Watermarked` query |
+| `Traffic(TimeWindow)` | L7 (`EdgeStore::announce_traffic`): edge or access buckets changed, coalesced to at most one per `TrafficCoalesce` interval, naming the smallest aligned window covering every bucket changed since the last | `TrafficChanged` | every `Watermarked` query whose window meets it, and `channel` and `channels` (a row's last activity is over all time) |
 
 The feed writer (consumer group `live`) appends `UiEvent::from` each one
 to the feed log, numbered per `FeedEpoch`, before acking. A `UiEvent`
@@ -225,8 +229,8 @@ valid request, which no other query gives.
 
 | Field | Is | The client uses it to |
 | --- | --- | --- |
-| `now` | the gateway's wall clock when it answered, never before the watermark | end a default window ("the last 24 hours") at the present, not at the watermark, which trails the newest data by the settling delay |
-| `bucket_width` | `EdgeStore::bucket_width` | snap windows and the time brush to buckets and build `SeriesGrid`s, so no view is refused `UnalignedWindow` or `BucketWidthMismatch` |
+| `now` | the gateway's wall clock (the injected `Clock`) when it answered, read through `PresentClock`: never before the watermark and never before an earlier answer of the same process | end a default window ("the last 24 hours") at the present, not at the watermark, which trails the newest data by the settling delay; a followed view's head is `now` rounded up to a bucket |
+| `bucket_width` | `EdgeStore::bucket_width`, fixed for the life of the gateway process | snap windows and the time brush to buckets and build `SeriesGrid`s, so no view is refused `UnalignedWindow` or `BucketWidthMismatch`; read once and cached |
 | `export_formats` | the formats `export` writes, in offer order (`ExportFormats`: non-empty, distinct) | offer only those; another is `InvalidInput(UnsupportedFormat)` |
 | `current_rule_version` | the topic-model version the alerts consumer last made current, which `AlertRuleStore::create` and `update` check watched-topic rules against | pick a rule's topics from it; it moves on `TopicVersionReady`, before L7 activates the version, so the active version is not it |
 | `default_remap_threshold` | `AlertRuleConfig::default_remap_threshold` | show what a rule without a threshold takes |
@@ -234,8 +238,11 @@ valid request, which no other query gives.
 
 Only `now` changes between reads; `current_rule_version` changes when the
 alerts consumer handles `TopicVersionReady` (the feed's
-`TopicVersionReady` is the cue to re-read), and the rest change with a
-config load, the retentions audited as `ConfigChange`s. `present` reads
+`TopicVersionReady` is the cue to re-read), `bucket_width` never changes
+while the gateway runs (a restart with another width refuses windows
+aligned to the old one, and the client reads the present again), and the
+rest change with a config load, the retentions audited as
+`ConfigChange`s. `present` reads
 no buckets, so it is not `Watermarked`. Fields the UI's workaround list
 names that `Present` does not hold answer elsewhere: a merged agent's
 merge time and author are its merge record's (`AgentCluster::merge_of`),
@@ -248,6 +255,65 @@ had the id.
 
 Over HTTP they are `GET /present` and `GET /alert-rules/{id}`
 ([HTTP API](http_api.md#route-table)).
+
+### Following a view
+
+A followed view's window ends at the present and slides forward one
+bucket at a time; new transmissions, channels and points show up without a
+reload. What the spec gives it (the follow-mode design's requirements S1
+to S8; its P2 items and S-perf are out of scope):
+
+| Need | Spec answer |
+| --- | --- |
+| S1, the bucket width | `Present::bucket_width`, fixed for the life of the gateway process (`surface.present.bucket-width-fixed`); not a separate method |
+| S2, the present | `Present::now`, read through `PresentClock` from the injected `Clock`: non-decreasing within a process, never before the exposed watermark (`surface.present.now-non-decreasing`); not a separate method |
+| S3, traffic | `Changed::Traffic(TimeWindow)` and `UiEvent::TrafficChanged { buckets }` (View), published by L7's `EdgeStore::announce_traffic` after every committed bucket change (`apply` of an activated version, `apply_access`, a switch by `activate`), coalesced to at most one per `TrafficCoalesce` (shorter than the heartbeat, `LiveConfig::new`), each window the smallest aligned one covering every bucket changed since the last (`topology.traffic.*`). A verdict copy, a contribution of a version not activated yet, a dropped version and a watermark advance announce nothing here: their own `Changed` does |
+| S4, listing changes caused by traffic | `Changed::Channel` exactly when a write changes a channel's `ListingKey` (everything `ChannelFilter::matches` reads); `ChannelTraffic::confirm` announces a first confirmation or one after dormancy, never one that only advances `last_transmission` (`flow.channel.listing-change-announced`). Unconfirmed channels and declarations becoming channels join `ListingKey` when channels gain those states (the `HOOK(S4, channel listing)` in `l8_surface/lists.rs`) |
+| S6, revisions | every `Watermarked` carries a `DataRevision`, the BLAKE3 of its watermark and value as compact JSON (`surface.watermarked.revision-of-content`); over HTTP it is the response's `ETag` and a matching `If-None-Match` is `304` (`surface.http.revision-etag`) |
+| S8, projection extensions | `ProjectionExtensions` (L6 write and read side), `ExtensionInfo` and `ProjectionExtension` (`aggregates/projection/extension.rs`), `ProjectionSource::extension_sample` and `embeddings`, `LayoutFitter::place`; `QueryApi::projection_extensions` and `projection_extension` (Content); `Changed::Projection` on each stored extension (`analysis.projection.extension-*`) |
+
+**Traffic.** The edge store keeps the span of buckets changed since its
+last announcement in the same transaction as each change, so a restart
+loses none. The topology consumer calls `announce_traffic(now)` after each
+write and at least once per coalescing interval; a change is therefore
+announced within one interval of being visible to every query built on the
+edge store (graph, totals, channel graph, series, drill-down, agent
+traffic, and through them `overview`, `channel`, `channels`, `agents`,
+`agent`, `topic_sizes`, `channel_resources`), whose other inputs (L5's
+channels and resource use, L6's assignments) committed before the
+contribution or access reached L7. A client re-queries the views whose
+windows meet the announced window; search is not announced (a transmission
+becomes searchable when L6 embeds it).
+
+**Extensions.** A ready projection whose window ends after its fit's
+watermark (a fit of the provisional tail, as a followed view's is) grows
+by extensions: extension `n` covers a range adjacent to the previous one,
+the first starting at the fit's watermark, ending at or before the
+watermark it was read under, so it holds only settled transmissions. It
+places the transmissions confirmed in its range that the pinned filter
+admits, with an embedding from the projection's model, that the fit or an
+earlier extension has not placed, choosing by the fit's sample key up to
+the room the projection has left (`ProjectionParams::limit` in total), with
+`LayoutFitter::place` onto the fit's layout, which moves no fitted point.
+A full projection stops extending. Extensions are immutable, read back
+exactly, and expire with the frame. Over HTTP the record is JSON
+(`GET /projections/{id}/extensions`) and the points a frame
+(`GET /projections/{id}/extensions/{seq}/frame`), joined by
+`ProjectionExtension::new`.
+
+**Watermarks.** A `Watermark` carries the bucket width it is a boundary
+of, and is built only on a boundary (`topology.watermark.on-bucket-boundary`),
+so a client comparing it with bucket edges never meets one inside a
+bucket.
+
+**Settled contradictions.** The edge drill-down refuses an unaligned
+window as the graph does, and each row carries the transmission's current
+verdict (`EdgeTransmission::verdict`; a state would be the same on every
+row). A channel row with no window counts over `BucketWidth::all_time`. A
+search finds transmissions between two ids later merged into one agent, as
+projections and topic sizes keep them. A watched-topic rule on any version
+but the current one, an unknown one included, is
+`Conflict(TopicVersionNotCurrent)`.
 
 ### Lists and pagination
 
@@ -451,10 +517,16 @@ once, stored and read back exactly; a cited view always reproduces.
    ([wire/analysis.md](wire/analysis.md#queryapiprojection)).
 4. Frames are kept for `projection.frame_retention_days` (default 180;
    `FrameRetention`, reported by `present`) after fitting, then dropped
-   (`Expired`); the job record and its spec are
+   with their extensions (`Expired`); the job record and its spec are
    kept, so a citation still says exactly what was fitted and it can be
    fitted again with the same seed. The catalog keeps every version's
    topics, so a frame's topic ids always resolve to labels.
+5. A ready projection of the provisional tail grows by extensions placed
+   onto its fit ([Following a view](#following-a-view)):
+   `projection_extensions(caller, id, after, page)` lists their records
+   newest first and `projection_extension(caller, id, seq)` returns one
+   with its points; both need Content and fail as `projection` does, and
+   an unknown number is `NotFound`.
 
 `ProjectionInfo` (checked) keeps its timestamps in order, a fit's watermark
 no later than its start and exactly `min(matching, limit)` points; its
@@ -478,15 +550,19 @@ per point, the count is `min(matching, limit)`, indices are in range,
 tables are distinct and in order of first use (so equal points give equal
 bytes), a point has a channel exactly when its route kind is `Channel`, no
 transmission repeats and coordinates are finite. The binary layout
-(format 2, little-endian) is an 80-byte header (magic `XTPF`, format,
-table lengths, projection id, topic version, count, sample size,
-watermark, matching, the channels table length, 12 reserved zero bytes)
+(format 3, little-endian) is an 80-byte header (magic `XTPF`, format,
+table lengths, projection id, topic version, count, sample size, the
+watermark's time, matching, the channels table length, the watermark's
+bucket width, 4 reserved zero bytes)
 followed by the id sections (transmissions, senders, readers, topics,
 channels), the `u64` times, the coordinates, the five index columns and
 the route kind bytes, padded to 8 bytes, with every section aligned for
 typed-array views; the full table is in `aggregates/projection/frame.rs`.
 `encode` writes it and `decode` accepts exactly what `encode` can produce,
-refusing format 1 (which had no channels) and non-zero reserved bytes.
+refusing formats 1 (no channels) and 2 (no bucket width), a watermark off
+its width's boundaries and non-zero reserved bytes. An extension's points
+are a frame of the same layout whose sample size is the room the
+extension had.
 
 ### Retention and watermarks
 
@@ -533,7 +609,9 @@ exchange in flight at the proxy or of an unacked or dead-lettered delivery
 in `reconstruct`, `provenance`, `flow`, `analyze` or `topology` (re-fit
 classifications aside). Caught up, that is `now − settle_after` rounded
 down to a bucket; a lagging consumer or a dead letter holds it back. The
-exposed watermark never decreases and advances in whole buckets, each
+exposed watermark never decreases and advances in whole buckets (a
+`Watermark` carries its bucket width and is built only on one of its
+boundaries), each
 strict advance published once as `WatermarkAdvanced` (for bus consumers)
 and `Changed::Watermark` (for the feed), at most one per recompute and in
 steady state one per bucket width. Once `W` is exposed, no bucket of an
@@ -541,7 +619,9 @@ activated, retained version ending at or before `W` changes. Every
 aggregate response (`TopologyGraph`, `BipartiteGraph`, `TopologySeries`,
 `TopicSizes`, `EdgeTransmissionPage`, `ResourceUsePage`, `OverviewCounts`,
 a page of `ChannelRow`s and one `ChannelRow`) is `Watermarked`
-with `EdgeStore::watermark` read before its data: accesses and
+with `EdgeStore::watermark` read before its data, and with the response's
+`DataRevision`, a digest of the watermark and value that two responses
+share exactly when they are equal: accesses and
 transmissions are both keyed by event time, so L7's watermark is a sound,
 conservative bound for the access buckets and L5's resource use too. A
 page of `AgentRow`s and an `AgentDetail` carry the watermark
@@ -780,29 +860,31 @@ free-text classification: `Store`'s reason is diagnostic only.
 | `spec/types/aggregates/node.rs` | Graph nodes | `GraphNode`, `NodeId`, `AgentNode`, `ChannelNode`, `CanonicalStateKind`, `CanonicalOriginKind`, `InvalidNodes`; the node rules `TopologyGraph::new` and `BipartiteGraph::new` run |
 | `spec/types/aggregates/filter.rs` | The filter shared by every linked view, and topic-version resolution | `TopologyFilter` (`admits`, `admits_access`, `topics_outside`, `pinned`), `FilterSubject`, `AccessSubject`, `TopicVersionSelector` (`resolve`), `VersionUnavailable`, `FalseDetections` |
 | `spec/types/aggregates/projection/mod.rs` | Stored projection jobs | `ProjectionLimit`, `ProjectionParams` (checked), `ProjectionSpec`, `FitFailure`, `Fitted`, `ProjectionStatus`, `ProjectionInfo` (checked, with transitions), `ProjectedPoint`, `PointRoute` (`of`, `from_parts`, `kind`, `channel`), `FrameRetention` (`expires_at`), `Projection` (checked) |
-| `spec/types/aggregates/projection/frame.rs` | The columnar projection frame and its binary layout | `ProjectionFrame` (checked; `from_points`, `encode`, `decode`), `FrameHeader`, `FrameTables`, `FrameColumns`, `InvalidFrame` (incl. `ChannelRouteMismatch`), `FrameDecodeError` (incl. `NonZeroReserved`), `MAGIC`, `FORMAT` (2), `HEADER_LEN` (80), `RESERVED_AT`, `OUTLIER`, `NO_CHANNEL` |
+| `spec/types/aggregates/projection/frame.rs` | The columnar projection frame and its binary layout | `ProjectionFrame` (checked; `from_points`, `encode`, `decode`), `FrameHeader`, `FrameTables`, `FrameColumns`, `InvalidFrame` (incl. `ChannelRouteMismatch`), `FrameDecodeError` (incl. `NonZeroReserved`, `ZeroBucketWidth`, `Watermark`), `MAGIC`, `FORMAT` (3), `HEADER_LEN` (80), `RESERVED_AT` (76), `OUTLIER`, `NO_CHANNEL` |
+| `spec/types/aggregates/projection/extension.rs` | Settled points placed onto a ready fit | `ExtensionSeq` (a request), `ExtensionInfo` (checked: `new` from `ExtensionParts`; `InvalidExtension`), `NextExtension` (`after_fit`, `after`, `check`; `NotExtendable`, `ExtensionChainError`), `ProjectionExtension` (checked join of a record and its frame; `ExtensionMismatch`) |
+| `spec/types/interfaces/l6_analysis/extensions.rs` | The projection store's extensions | `ProjectionExtensions` (`next_extension`, `extend`, `extensions`, `extension`), `ExtensionError`, `FitModel` |
 | `spec/types/aggregates/quality.rs` | Verdicts tallied against the detector's calls | `MatchClass` (`strongest`), `QualityMatch`, `QualityRow`, `DetectionQuality` (checked, `tally`), `InvalidQuality` |
 | `spec/types/aggregates/retention.rs` | Retention of topic-model versions | `RetentionPolicy` (checked: `protected`, `to_drop`; on the wire only in `ConfigChange::SetTopicRetention`), `Pin`, `Retention`, `PinChange`, `PinError`, `DropError`, `TopicVersionHistory::pin`, `unpin`, `mark_dropped` |
-| `spec/types/aggregates/watermark.rs` | When a bucket is final | `PipelineFrontier`, `Watermark::settled`, `finalizes`, `advance`, `Watermarked`; re-exports `Watermark` |
-| `spec/types/events/changed.rs` | Change notifications for the live feed | `Changed` (`promotion`) |
+| `spec/types/aggregates/watermark.rs` | When a bucket is final, and a response's revision | `PipelineFrontier`, `Watermark::settled`, `finalizes`, `advance`, `Watermarked` (checked: `new`, `watermark`, `revision`, `value`, `into_value`, `into_parts`; `InvalidWatermarked`), `DataRevision` (`of`, `digest`), `Unrevisable`; re-exports `Watermark` (checked: `new`, `floor`, `epoch`, `at`, `bucket_width`; `OffBoundary`) |
+| `spec/types/events/changed.rs` | Change notifications for the live feed | `Changed` (`promotion`; incl. `Traffic(TimeWindow)`) |
 | `spec/types/interfaces/l5_flow/verdicts.rs` | The L5 verdict store | `TransmissionVerdicts` (`set`, `log`, `quality`), `VerdictError` |
 | `spec/types/interfaces/l8_surface.rs` | The query API and operator actions | `QueryApi` (every read, including the read models, `present`, `alert_rule` and `export`), `OperatorActions`, `AlertFilter`; re-exports `AlertStateKind` (from `aggregates::alert`, with `AlertState::kind` and `is_active`), `Present` and the action, error, permission and sink types |
-| `spec/types/interfaces/l8_surface/present.rs` | The gateway's clock and the config a client builds requests with | `Present` (`now`, `bucket_width`, `export_formats`, `current_rule_version`, `default_remap_threshold`, `frame_retention_micros`) |
+| `spec/types/interfaces/l8_surface/present.rs` | The gateway's clock and the config a client builds requests with | `Present` (`now`, `bucket_width`, `export_formats`, `current_rule_version`, `default_remap_threshold`, `frame_retention_micros`), `PresentClock` (`new`, `now`: non-decreasing, never before the watermark) |
 | `spec/types/interfaces/l8_surface/permissions.rs` | Who is asking and what they may do | `Caller` (built only by the directory; never serialized), `CallerSnapshot` (checked: `of`, `new`; what an audit record keeps of its caller; wire data, never a request), `NoPermissions`, `Permission`, `PermissionSet` (wire form: an array in `Permission::ALL` order) |
 | `spec/types/interfaces/l8_surface/sinks.rs` | Alert delivery | `AlertSink`, `SinkInfo`, `SinkKind`, `SinkError` |
 | `spec/types/interfaces/l8_surface/actions.rs` | Operator actions | `OperatorAction` (`merge_agents`, `kind`, `required_permission`, `subjects`; wire data, never a request), `ActionKind` (`ALL`, `index`, `required_permission`, which `OperatorAction::required_permission` returns), `ActionOutcome` (`subjects`), `SupersededChannels` |
 | `spec/types/interfaces/l8_surface/actions/request.rs` | The action a client sends | `ActionRequest` (a `WireRequest`; `into_action`, `of`, `kind`) |
 | `spec/types/interfaces/l8_surface/errors.rs` | Why a query or action failed; adjacently tagged on the wire ([wire_contract.md](wire_contract.md)) | `QueryError`, `ActionError`, `ConflictKind` (incl. `AlertNotAcknowledged`, `RuleStale`, `MergeIntoSelf`, `ExportTooLarge`), `InputError` (incl. `SelfMerge`, `EmptySelection`, `ExcerptContextTooLong`, `TooManyIds`, `UnsupportedFormat`, `MalformedRequest`) |
-| `spec/types/interfaces/l8_surface/lists.rs` | Surface list filters, the search request and the topic page | `ChannelFilter`, `OriginFilter` ([read_models.md](read_models.md)), `AgentFilter` and `AgentText` (re-exported), `AlertRuleFilter`, `SearchRequest`, `SearchMode` (default `Hybrid`), `TopicPage` |
+| `spec/types/interfaces/l8_surface/lists.rs` | Surface list filters, the search request and the topic page | `ChannelFilter` (`matches`, `admits`), `ListingKey` (`of`: what a channel filter reads), `OriginFilter` (`matches`, `admits`; [read_models.md](read_models.md)), `AgentFilter` and `AgentText` (re-exported), `AlertRuleFilter`, `SearchRequest`, `SearchMode` (default `Hybrid`), `TopicPage` |
 | `spec/types/interfaces/l8_surface/query_errors.rs` | How each store error and refused request value becomes a `QueryError` or an `ActionError` | `From` impls for `VersionUnavailable`, `EdgeQueryError`, `SearchError`, `EmbedError`, `CatalogError`, `ProjectionStoreError`, `RegistryError`, `VerdictError`, `AuditError`,
 `AlertReadError` (rules and alerts), `TransmissionStoreError` (stored
 transmissions), `SinkRegistryError` (`sinks`), `OperatorStoreError`
 (`operators`), `BusError`, `BlobError`, `EvidenceError`, `AgentReadError`, `ExportPlanError`, `TooManyIds`, `InvalidSelection`, `InvalidWindow`, `UnsupportedFormat` (to `QueryError`), `RegistryError`, `VerdictError`, `CatalogError`, `PinError`, `PromotionRefusal`, `PromoteError`, `RuleError`, `ResolveError`, `SelfMerge` (to `ActionError`) and `DecodeError` (to both) |
-| `spec/types/interfaces/l8_surface/live.rs` | The live feed (SSE) and its framing | `LiveFeed`, `LiveStream`, `UiEvent` (`from(Changed)`, incl. `VerdictChanged` and `ProjectionReady { id: ProjectionId }`, `required_permission`, `visible_to`), `LiveCursor` (wire form: its text), `FeedEpoch`, `Resume`, `FeedWindow` (checked), `ResumePlan`, `ResyncReason`, `LiveItem` (`event_name`, `cursor`), `LiveEnd` (`EVENT_NAME`), `LiveConfig` (checked) |
+| `spec/types/interfaces/l8_surface/live.rs` | The live feed (SSE) and its framing | `LiveFeed`, `LiveStream`, `UiEvent` (`from(Changed)`, incl. `VerdictChanged`, `ProjectionReady { id: ProjectionId }` and `TrafficChanged { buckets }`, `required_permission`, `visible_to`), `LiveCursor` (wire form: its text), `FeedEpoch`, `Resume`, `FeedWindow` (checked), `ResumePlan`, `ResyncReason`, `LiveItem` (`event_name`, `cursor`), `LiveEnd` (`EVENT_NAME`), `LiveConfig` (checked; incl. `traffic_coalesce`) |
 | `spec/types/interfaces/l8_surface/export/` | Streamed exports with a manifest ([export.md](export.md)) | `ExportRequest`, `ExportDataset`, `ExportFormats` (checked; `check` gives `UnsupportedFormat`), `ExportHeader`, `ExportTrailer`, `ExportStream`, `ExportSealer`, `verify_export`, `ExportRecord`, `ExportPlanError` |
 | `spec/types/interfaces/l8_surface/audit.rs` | The audit log | `AuditLog`, `AuditEntry` (`by`, `subjects`), `AuditBody` (incl. `Export`), `OperatorRecord` (checked; keeps a `CallerSnapshot`), `ConfigRecord`, `ConfigChange` (incl. `SetSink`, `RemoveSink`, `SetTopicRetention`, `SetFrameRetention`), `ConfigOutcome`, `AuditAuthor`, `AuditSubject` (incl. `Sink`), `AuditOutcome`, `OutcomeKind`, `Rejection`, `AuditFilter`, `AuditError` |
 | `spec/types/interfaces/l8_surface/operators.rs` | The operator directory and access config | `AccessConfig`, `AccessMode`, `TrustedOperator`, `OperatorConfig`, `OperatorName` (checked), `Operator`, `OperatorDirectory` (checked: `load`, `caller`), `RequestIdentity`, `Unauthenticated`, `InvalidAccessConfig` |
-| `spec/types/tests/` | Tests for the surface's invariants: `filter.rs`, `paging.rs`, `topic_version.rs`, `query_errors.rs`, `projection.rs`, `projection_frame.rs` (query surface); `live.rs`, `events.rs` (the feed and every event's source); `audit.rs`, `operators.rs`, `surface.rs` (audit log, callers, actions); `action_errors.rs` (the action refusals of the registry, verdict store and catalog); `alerts.rs` (alert state kinds); `verdicts.rs`, `quality.rs`; `retention.rs`, `watermark.rs`; `channels.rs`, `pattern_overlap.rs`, `graph.rs` (supersession, promotion, pattern overlap, graph nodes, the channel-centred graph). The read models' tests are listed in [read_models.md](read_models.md), export's in [export.md](export.md) | — |
+| `spec/types/tests/` | Tests for the surface's invariants: `filter.rs`, `paging.rs`, `topic_version.rs`, `query_errors.rs`, `projection.rs`, `projection_frame.rs`, `projection_extension.rs`, `present.rs` (query surface); `live.rs`, `events.rs` (the feed and every event's source); `audit.rs`, `operators.rs`, `surface.rs` (audit log, callers, actions); `action_errors.rs` (the action refusals of the registry, verdict store and catalog); `alerts.rs` (alert state kinds); `verdicts.rs`, `quality.rs`; `retention.rs`, `watermark.rs`; `channels.rs`, `pattern_overlap.rs`, `graph.rs` (supersession, promotion, pattern overlap, graph nodes, the channel-centred graph). The read models' tests are listed in [read_models.md](read_models.md), export's in [export.md](export.md) | — |
 
 ## Invariants and constraints
 
@@ -922,7 +1004,18 @@ transmissions), `SinkRegistryError` (`sinks`), `OperatorStoreError`
   traversal exactly-once under concurrent writes.
 - An `EdgeSelector` is never a self-edge. A full drill-down of an edge lists
   exactly the transmissions the graph counts into it, under the topic
-  version pinned by its first page.
+  version pinned by its first page, over a bucket-aligned window only
+  (`topology.drill-down.aligned-window`), each row with its current
+  verdict (`topology.drill-down.carries-verdict`).
+- A followed view hears of every committed bucket change through a
+  coalesced `Traffic` published after it (`topology.traffic.*`), of every
+  channel listing change through `Changed::Channel`
+  (`flow.channel.listing-change-announced`) and of every stored projection
+  extension through `Changed::Projection`
+  (`analysis.projection.extension-announced`). A projection's extensions
+  are a gapless chain of adjacent, settled ranges from the fit's watermark,
+  never repeat a point, never exceed the projection's limit, and expire with
+  its frame (`analysis.projection.extension-*`).
 - A projection is fitted once and stored: `projection(id)` returns the
   same frame on every read until its frame expires. Its spec records the
   window, the filter pinned to its version, the params (seed included) and
@@ -934,7 +1027,8 @@ transmissions), `SinkRegistryError` (`sinks`), `OperatorStoreError`
   accepts exactly what `encode` produces. `ProjectionInfo` timestamps never
   go backwards and transitions follow the job lifecycle.
 - `present` (View) reports the gateway's wall clock (never before the
-  watermark), L7's bucket width, the export formats it writes (non-empty,
+  watermark, never before an earlier answer: `PresentClock`), L7's bucket
+  width (fixed while the gateway runs), the export formats it writes (non-empty,
   distinct), the topic version rule writes are checked against, the
   default remap threshold and the frame retention the store applies
   (`surface.present.*`). An export in another format is
@@ -967,7 +1061,9 @@ transmissions), `SinkRegistryError` (`sinks`), `OperatorStoreError`
   `channels`, `topic_sizes`) carries the watermark `EdgeStore::watermark`
   returned before any of its data was read; `agents` and `agent` carry the
   one `EdgeStore::agent_traffic` read before the buckets of their counts; a
-  stored projection carries the watermark its sample was read under.
+  stored projection carries the watermark its sample was read under. Every
+  `Watermarked` carries the revision of its content, recomputed on decode,
+  and every `Watermark` is a boundary of the width it carries.
 - The read models' invariants (agent and channel rows, names, the
   promotion preview, transmission rows, evidence, the overview) are in
   [read_models.md](read_models.md); export's are in [export.md](export.md).
