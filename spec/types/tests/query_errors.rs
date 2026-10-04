@@ -215,6 +215,13 @@ fn projection_store_errors_map_to_typed_query_errors() {
             ProjectionStoreError::InvalidCursor,
             QueryError::InvalidCursor,
         ),
+        (
+            ProjectionStoreError::UnknownExtension {
+                projection: projection(),
+                seq: crate::aggregates::projection::extension::ExtensionSeq::FIRST,
+            },
+            QueryError::NotFound,
+        ),
     ];
     for (error, expected) in cases {
         assert_eq!(QueryError::from(error.clone()), expected, "{error:?}");

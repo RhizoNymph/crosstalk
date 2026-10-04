@@ -1,0 +1,39 @@
+{
+  "items": [
+    {
+      "projection": "01J9Z3K8M4Q7R2T5V6W8X9Y0ZA",
+      "seq": 3,
+      "topic_version": 2,
+      "covers": {
+        "start": "2026-10-04T11:20:00.000000Z",
+        "end": "2026-10-04T11:25:00.000000Z"
+      },
+      "watermark": {
+        "at": "2026-10-04T11:25:00.000000Z",
+        "bucket_width": 60000000
+      },
+      "matching": 15,
+      "capacity": 820,
+      "points": 15,
+      "placed_at": "2026-10-04T11:25:30.000000Z"
+    },
+    {
+      "projection": "01J9Z3K8M4Q7R2T5V6W8X9Y0ZA",
+      "seq": 2,
+      "topic_version": 2,
+      "covers": {
+        "start": "2026-10-04T11:15:00.000000Z",
+        "end": "2026-10-04T11:20:00.000000Z"
+      },
+      "watermark": {
+        "at": "2026-10-04T11:20:00.000000Z",
+        "bucket_width": 60000000
+      },
+      "matching": 40,
+      "capacity": 860,
+      "points": 40,
+      "placed_at": "2026-10-04T11:20:30.000000Z"
+    }
+  ],
+  "next": "ZXh0ZW5zaW9ucy0wMQ"
+}

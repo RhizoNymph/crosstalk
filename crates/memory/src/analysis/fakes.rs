@@ -23,6 +23,7 @@ use crosstalk_spec::aggregates::topic::{
 };
 use crosstalk_spec::derived::flow::channel::policy::Policy;
 use crosstalk_spec::ids::{ChannelId, TopicId, TransmissionId};
+use crosstalk_spec::interfaces::l6_analysis::extensions::FitModel;
 use crosstalk_spec::interfaces::l6_analysis::{
     EmbedError, Embedder, LayoutFitter, RuleContext, TopicError, TopicModel,
 };
@@ -257,7 +258,10 @@ impl TopicModel for FakeTopicModel {
 
 /// Lays each embedding at its first two coordinates, shifted by an offset
 /// derived from the seed. Deterministic bit for bit; refuses fewer points
-/// than `neighbors + 1`.
+/// than `neighbors + 1`. Places a new embedding at the coordinates of the
+/// fitted embedding most similar to it (the largest dot product, ties to
+/// the earlier one), so placement moves no fitted point and depends on
+/// nothing placed before.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FakeLayoutFitter;
 
@@ -280,6 +284,39 @@ impl LayoutFitter for FakeLayoutFitter {
                 let values = embedding.values();
                 let x = values.first().copied().unwrap_or(0.0) + offset;
                 let y = values.get(1).copied().unwrap_or(0.0) - offset;
+                if x.is_finite() && y.is_finite() {
+                    Ok([x, y])
+                } else {
+                    Err(FitFailure::NonFiniteLayout)
+                }
+            })
+            .collect()
+    }
+
+    fn place(
+        &self,
+        fit: FitModel<'_>,
+        embeddings: &[Embedding],
+    ) -> Result<Vec<[f32; 2]>, FitFailure> {
+        let dot = |a: &Embedding, b: &Embedding| -> f32 {
+            a.values().iter().zip(b.values()).map(|(x, y)| x * y).sum()
+        };
+        embeddings
+            .iter()
+            .map(|new| {
+                let mut nearest: Option<(usize, f32)> = None;
+                for (index, fitted) in fit.embeddings.iter().enumerate() {
+                    let similarity = dot(new, fitted);
+                    if nearest.is_none_or(|(_, best)| similarity > best) {
+                        nearest = Some((index, similarity));
+                    }
+                }
+                let (index, _) = nearest.ok_or(FitFailure::TooFewPoints { needed: 1, got: 0 })?;
+                let [x, y] = fit
+                    .layout
+                    .get(index)
+                    .copied()
+                    .ok_or(FitFailure::TooFewPoints { needed: 1, got: 0 })?;
                 if x.is_finite() && y.is_finite() {
                     Ok([x, y])
                 } else {

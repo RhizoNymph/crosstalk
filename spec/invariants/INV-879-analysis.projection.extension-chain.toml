@@ -1,0 +1,24 @@
+[invariant]
+id = "analysis.projection.extension-chain"
+statement = "A projection's stored extensions are numbered 1, 2, 3, … with no gap, the first covering from the fit's watermark and each later one from where the previous ended, each with the room the fit and the earlier extensions left as its capacity; only a ready projection whose window ends after its fit's watermark takes any, and none once its room is used up. The store refuses any other extension (NextExtension::check) and stores nothing."
+kind = "domain"
+property = "invariant"
+requires = ["unit"]
+rationale = """
+Adjacent ranges starting at the fit's watermark mean every settled
+transmission confirmed after the fit's sample can be placed exactly once
+and none is skipped, including late confirmations into the fit's
+provisional tail. A fit of an already settled window never changes, so a
+historic citation stays exactly what was fitted.
+"""
+
+[evidence]
+unit = [
+    "crosstalk_spec::tests::projection_extension::the_chain_starts_at_the_fits_watermark_and_stays_adjacent",
+    "crosstalk_spec::tests::projection_extension::only_a_ready_fit_of_the_provisional_tail_with_room_extends",
+    "crosstalk_memory::analysis::tests::extension::extensions_continue_the_chain_and_announce_their_projection",
+    "crosstalk_memory::analysis::tests::extension::a_projection_takes_extensions_only_while_it_has_room_and_a_tail",
+]
+
+[evidence-review]
+unit = { agent = "true", human = "false" }

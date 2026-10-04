@@ -159,7 +159,9 @@ impl From<ProjectionStoreError> for QueryError {
     fn from(error: ProjectionStoreError) -> Self {
         match error {
             ProjectionStoreError::Store { reason } => Self::Store { reason },
-            ProjectionStoreError::Unknown(_) => Self::NotFound,
+            ProjectionStoreError::Unknown(_) | ProjectionStoreError::UnknownExtension { .. } => {
+                Self::NotFound
+            }
             ProjectionStoreError::NotReady { projection, status } => {
                 Self::Conflict(ConflictKind::ProjectionNotReady { projection, status })
             }

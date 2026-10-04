@@ -14,6 +14,7 @@
 //! | alerts | [`AlertList`] | `AlertId` |
 //! | topics of a version | [`TopicList`] | `TopicId` |
 //! | stored projections | [`ProjectionList`] | `ProjectionId` |
+//! | a projection's extensions | [`ExtensionList`] | `ExtensionSeq` |
 //! | search hits | [`SearchList`] | (score, `TransmissionId`) |
 //! | a channel's resources | [`ResourceUseList`] | `ResourceId` |
 //! | transmissions by id | [`TransmissionList`] | `TransmissionId` |
@@ -87,6 +88,9 @@ list_marker! {
     TopicList;
     /// `QueryApi::projections` and `ProjectionStore::list`.
     ProjectionList;
+    /// `QueryApi::projection_extensions` and
+    /// `ProjectionExtensions::extensions`.
+    ExtensionList;
     /// `QueryApi::search` and `SearchIndex::query`.
     SearchList;
     /// `QueryApi::channel_resources` and `ChannelRegistry::resource_use`.

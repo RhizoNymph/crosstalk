@@ -1,5 +1,7 @@
 //! `InMemorySearchIndex` and `InMemoryProjectionSource`.
 
+use std::collections::BTreeSet;
+
 use crosstalk_spec::aggregates::edge::RouteKind;
 use crosstalk_spec::aggregates::filter::{
     FalseDetections, TopicVersionSelector, TopologyFilter, VersionUnavailable,
@@ -852,6 +854,67 @@ async fn sample_fails_for_dropped_version_and_dropped_model() {
         .await;
     assert_eq!(
         sampled,
+        Err(SampleError::Failed(FitFailure::EmbeddingModelUnavailable {
+            model: model()
+        }))
+    );
+}
+
+/// `analysis.projection.extension-sample`: an extension samples only the
+/// transmissions confirmed in its range that nothing placed yet, by the
+/// fit's sample key, up to the room left; placement reads the fit's
+/// embeddings, refused once their model is dropped.
+#[tokio::test]
+async fn an_extension_samples_its_range_without_what_was_placed() {
+    let mut world = world();
+    for n in 1..=12 {
+        world
+            .index
+            .index(doc(
+                n,
+                1,
+                2,
+                Route::Unobserved,
+                10 * n,
+                "wiki",
+                [1.0, 0.0, 0.0],
+            ))
+            .await
+            .unwrap();
+    }
+    let seed = 7;
+    let spec = spec(
+        window(0, 1_000).unwrap(),
+        TopologyFilter::default(),
+        TopicModelVersion(0),
+        5,
+        seed,
+    );
+    let placed: BTreeSet<_> = [transmission(4), transmission(5)].into_iter().collect();
+    let covers = window(40, 100).unwrap();
+    let room = ProjectionLimit::new(3).unwrap();
+    let sample = source(&world, 100)
+        .extension_sample(&spec, covers, &placed, room)
+        .await
+        .unwrap();
+    // Confirmed in [40, 100): 4 to 9; 4 and 5 were placed.
+    assert_eq!(sample.matching, 4);
+    assert_eq!(sample.watermark, watermark(100));
+    let mut expected: Vec<_> = (6..=9).map(transmission).collect();
+    expected.sort_by_key(|id| (sample_key(seed, *id), *id));
+    expected.truncate(3);
+    let got: Vec<_> = sample.rows.iter().map(|row| row.transmission).collect();
+    assert_eq!(got, expected);
+    let fitted = source(&world, 100)
+        .embeddings(&model(), &[transmission(1), transmission(2)])
+        .await
+        .unwrap();
+    assert_eq!(fitted.len(), 2);
+    world.index.drop_model(&model()).await.unwrap();
+    assert_eq!(
+        source(&world, 100)
+            .embeddings(&model(), &[transmission(1)])
+            .await,
         Err(SampleError::Failed(FitFailure::EmbeddingModelUnavailable {
             model: model()
         }))

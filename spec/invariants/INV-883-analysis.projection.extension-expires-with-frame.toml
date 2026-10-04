@@ -1,0 +1,16 @@
+[invariant]
+id = "analysis.projection.extension-expires-with-frame"
+statement = "When a projection's frame expires its extensions go with it: extensions and extension then fail with NotRetained, as projection does."
+kind = "domain"
+property = "postcondition"
+requires = ["unit"]
+rationale = """
+Extensions are placed onto the fit's layout and mean nothing without it;
+keeping them past the frame would hold content past its retention.
+"""
+
+[evidence]
+unit = "crosstalk_memory::analysis::tests::extension::extensions_expire_with_the_frame"
+
+[evidence-review]
+unit = { agent = "true", human = "false" }

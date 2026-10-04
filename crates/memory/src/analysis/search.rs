@@ -26,7 +26,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use crosstalk_spec::aggregates::filter::{FilterSubject, TopologyFilter, VersionUnavailable};
-use crosstalk_spec::aggregates::projection::{FitFailure, PointRoute, ProjectionSpec};
+use crosstalk_spec::aggregates::projection::{
+    FitFailure, PointRoute, ProjectionLimit, ProjectionSpec,
+};
 use crosstalk_spec::aggregates::topic::{Embedding, EmbeddingModel, TopicModelVersion};
 use crosstalk_spec::derived::flow::transmission::Route;
 use crosstalk_spec::derived::flow::verdict::{CurrentVerdict, Observed, Verdict, VerdictRevision};
@@ -439,12 +441,21 @@ pub fn sample_key(seed: u64, transmission: TransmissionId) -> [u8; 32] {
     *blake3::keyed_hash(&key, &transmission.as_ulid().to_le_bytes()).as_bytes()
 }
 
-impl<D, W> ProjectionSource for InMemoryProjectionSource<D, W>
+impl<D, W> InMemoryProjectionSource<D, W>
 where
     D: AgentDirectory + ChannelDirectory + Send + Sync,
     W: WatermarkRead + Send + Sync,
 {
-    async fn sample(&self, spec: &ProjectionSpec) -> Result<Sample, SampleError> {
+    /// The transmissions confirmed in `window` that `spec`'s pinned filter
+    /// admits, with an embedding from its model and not in `placed`,
+    /// reduced to `limit` by smallest sample key, in ascending key order.
+    fn sample_in(
+        &self,
+        spec: &ProjectionSpec,
+        window: TimeWindow,
+        placed: &BTreeSet<TransmissionId>,
+        limit: ProjectionLimit,
+    ) -> Result<Sample, SampleError> {
         let index = &self.index;
         let state = lock(&index.state);
         let version = spec.topic_version();
@@ -460,11 +471,10 @@ where
             }));
         }
         let watermark = self.watermark.current_watermark();
-        let window = spec.window();
         let mut rows: Vec<SampleRow> = state
             .docs
             .iter()
-            .filter(|(_, doc)| window.contains(doc.confirmed_at))
+            .filter(|(id, doc)| window.contains(doc.confirmed_at) && !placed.contains(id))
             .filter(|(id, doc)| index.subject_admits(&state, **id, doc, version, spec.filter()))
             .filter_map(|(id, doc)| {
                 let embedding = doc.embedding(model)?.clone();
@@ -486,12 +496,58 @@ where
                 .cmp(&sample_key(seed, b.transmission))
                 .then_with(|| a.transmission.cmp(&b.transmission))
         });
-        let limit = usize::try_from(spec.params().limit().get().get()).unwrap_or(usize::MAX);
-        rows.truncate(limit);
+        rows.truncate(usize::try_from(limit.get().get()).unwrap_or(usize::MAX));
         Ok(Sample {
             watermark,
             matching,
             rows,
         })
+    }
+}
+
+impl<D, W> ProjectionSource for InMemoryProjectionSource<D, W>
+where
+    D: AgentDirectory + ChannelDirectory + Send + Sync,
+    W: WatermarkRead + Send + Sync,
+{
+    async fn sample(&self, spec: &ProjectionSpec) -> Result<Sample, SampleError> {
+        self.sample_in(spec, spec.window(), &BTreeSet::new(), spec.params().limit())
+    }
+
+    async fn extension_sample(
+        &self,
+        spec: &ProjectionSpec,
+        covers: TimeWindow,
+        placed: &BTreeSet<TransmissionId>,
+        room: ProjectionLimit,
+    ) -> Result<Sample, SampleError> {
+        self.sample_in(spec, covers, placed, room)
+    }
+
+    async fn embeddings(
+        &self,
+        model: &EmbeddingModel,
+        transmissions: &[TransmissionId],
+    ) -> Result<Vec<Embedding>, SampleError> {
+        let state = lock(&self.index.state);
+        let unavailable = || {
+            SampleError::Failed(FitFailure::EmbeddingModelUnavailable {
+                model: model.clone(),
+            })
+        };
+        if state.dropped_models.contains(model) {
+            return Err(unavailable());
+        }
+        transmissions
+            .iter()
+            .map(|id| {
+                state
+                    .docs
+                    .get(id)
+                    .and_then(|doc| doc.embedding(model))
+                    .cloned()
+                    .ok_or_else(unavailable)
+            })
+            .collect()
     }
 }

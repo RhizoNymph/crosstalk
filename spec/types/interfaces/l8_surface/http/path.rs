@@ -10,6 +10,7 @@
 //! No path matches two routes of one method (a test checks every pair), and
 //! a path with an empty segment or a trailing `/` matches none.
 
+use crate::aggregates::projection::extension::ExtensionSeq;
 use crate::aggregates::topic::TopicModelVersion;
 use crate::ids::{AgentId, AlertId, AlertRuleId, ChannelId, ProjectionId, TransmissionId};
 use crate::wire::{DecodeError, DecodeErrorKind, WireRequest, decode_request};
@@ -133,7 +134,7 @@ pub fn resolve(method: Method, path: &str) -> Option<(Target, PathParams)> {
 }
 
 /// A value that travels as one path segment: an entity id as its ULID text,
-/// a topic-model version in decimal. The segment is exactly the value's
+/// a topic-model version or an extension's number in decimal. The segment is exactly the value's
 /// JSON without quotes, and decoding accepts only that text (upper-case
 /// ULID, no leading zeros), so each value has one path.
 pub trait PathArg: WireRequest {
@@ -186,6 +187,18 @@ id_path_arg!(
 impl PathArg for TopicModelVersion {
     fn segment(&self) -> String {
         self.0.to_string()
+    }
+
+    fn from_segment(segment: &str) -> Result<Self, DecodeError> {
+        plain(segment)?;
+        decode_request(segment.as_bytes())
+    }
+}
+
+/// An extension's number in decimal; `0` and leading zeros are refused.
+impl PathArg for ExtensionSeq {
+    fn segment(&self) -> String {
+        self.get().to_string()
     }
 
     fn from_segment(segment: &str) -> Result<Self, DecodeError> {

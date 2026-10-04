@@ -19,7 +19,7 @@
 //! | `Watermark` | L7 `EdgeStore` | the watermark advancing |
 //! | `Traffic` | L7 `EdgeStore` (`announce_traffic`) | every committed change to an edge or access bucket of an activated version (`apply`, `apply_access`) and every switch of the active version (`activate`), coalesced: at most one per traffic coalescing interval, naming the smallest bucket-aligned window that covers every bucket changed since the store's previous `Traffic` |
 //! | `TopicVersion` | L6 `TopicCatalog`, `TopicLifecycle` | a status change of that version (ready, active, superseded), and a retention change (pinned, unpinned, dropped) |
-//! | `Projection` | L6 `ProjectionStore` | a projection job becoming ready or failed, or its frame expiring |
+//! | `Projection` | L6 `ProjectionStore`, `ProjectionExtensions` | a projection job becoming ready or failed, an extension stored, or its frame expiring |
 //!
 //! A store that changes nothing (a redelivery, an `Unchanged` action)
 //! publishes nothing. `Traffic` is the one notification that names a span
@@ -52,8 +52,8 @@ pub enum Changed {
     /// The edge store's watermark advanced to this value.
     Watermark(Watermark),
     TopicVersion(TopicModelVersion),
-    /// This stored projection job became ready or failed, or its frame
-    /// expired.
+    /// This stored projection job became ready or failed, gained an
+    /// extension, or its frame expired.
     Projection(ProjectionId),
     /// Edge or access buckets changed: the smallest bucket-aligned window
     /// covering every bucket the edge store changed since its previous

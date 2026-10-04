@@ -138,6 +138,8 @@ fn every_route() -> Vec<Route> {
             | Route::FitProjection
             | Route::ProjectionStatus
             | Route::Projections
+            | Route::ProjectionExtensions
+            | Route::ProjectionExtensionFrame
             | Route::ProjectionFrame
             | Route::Verdicts
             | Route::DetectionQuality

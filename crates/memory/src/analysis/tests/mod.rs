@@ -4,6 +4,7 @@
 mod alert_rules;
 mod alerts;
 mod catalog;
+mod extension;
 mod fakes;
 mod projection;
 mod search;

@@ -34,6 +34,7 @@ mod pattern_overlap;
 mod policy;
 mod present;
 mod projection;
+mod projection_extension;
 mod projection_frame;
 mod provenance;
 mod quality;

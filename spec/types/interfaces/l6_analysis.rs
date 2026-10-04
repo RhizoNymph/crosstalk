@@ -98,9 +98,14 @@
 
 pub mod alerts;
 pub mod corpus;
+pub mod extensions;
 pub mod lifecycle;
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
+
+use extensions::FitModel;
 
 use crate::aggregates::alert::{
     AlertDraft, AlertRuleKind, NotEditable, RuleName, StaleRule, TriageOutcome, UserRule,
@@ -112,10 +117,11 @@ use crate::aggregates::alert::{
 #[cfg(doc)]
 use crate::aggregates::filter::TopicVersionSelector;
 use crate::aggregates::filter::{TopologyFilter, VersionUnavailable};
+use crate::aggregates::projection::extension::ExtensionSeq;
 use crate::aggregates::projection::frame::ProjectionFrame;
 use crate::aggregates::projection::{
-    FitFailure, InvalidTransition, PointRoute, Projection, ProjectionInfo, ProjectionMismatch,
-    ProjectionParams, ProjectionSpec, ProjectionStatusKind,
+    FitFailure, InvalidTransition, PointRoute, Projection, ProjectionInfo, ProjectionLimit,
+    ProjectionMismatch, ProjectionParams, ProjectionSpec, ProjectionStatusKind,
 };
 use crate::aggregates::retention::{Pin, PinChange, RetentionPolicy};
 use crate::aggregates::topic::{Assignment, Embedding, EmbeddingModel, Topic, TopicModelVersion};
@@ -387,6 +393,31 @@ pub trait ProjectionSource {
         &self,
         spec: &ProjectionSpec,
     ) -> impl Future<Output = Result<Sample, SampleError>> + Send;
+
+    /// An extension's sample of `spec` as of now: every transmission
+    /// confirmed in `covers` that its pinned filter admits, that has an
+    /// embedding from its model and that is not in `placed` (the fit's and
+    /// the earlier extensions' transmissions), counted as `matching` and
+    /// reduced to `room` by smallest sample key, in ascending key order, as
+    /// `sample` does. The watermark is read before the transmissions; the
+    /// extender passes a `covers` ending at or before it.
+    fn extension_sample(
+        &self,
+        spec: &ProjectionSpec,
+        covers: TimeWindow,
+        placed: &BTreeSet<TransmissionId>,
+        room: ProjectionLimit,
+    ) -> impl Future<Output = Result<Sample, SampleError>> + Send;
+
+    /// The embeddings from `model` of `transmissions`, in their order: the
+    /// fit's points, for placement. A transmission with no such embedding
+    /// (the model was replaced and its vectors dropped) is
+    /// `Failed(EmbeddingModelUnavailable)`.
+    fn embeddings(
+        &self,
+        model: &EmbeddingModel,
+        transmissions: &[TransmissionId],
+    ) -> impl Future<Output = Result<Vec<Embedding>, SampleError>> + Send;
 }
 
 /// UMAP to two dimensions, cosine metric.
@@ -398,6 +429,17 @@ pub trait LayoutFitter {
         &self,
         embeddings: &[Embedding],
         params: ProjectionParams,
+    ) -> Result<Vec<[f32; 2]>, FitFailure>;
+
+    /// One coordinate pair per new embedding, in the same order, placed
+    /// onto `fit`'s layout (UMAP's transform) without moving a fitted
+    /// point. Deterministic: the same fit and new embeddings in the same
+    /// order give the same coordinates, bit for bit, whatever was placed
+    /// before. A non-finite coordinate is `NonFiniteLayout`.
+    fn place(
+        &self,
+        fit: FitModel<'_>,
+        embeddings: &[Embedding],
     ) -> Result<Vec<[f32; 2]>, FitFailure>;
 }
 
@@ -604,6 +646,11 @@ pub enum ProjectionStoreError {
     },
     /// Its frame was dropped after the retention period.
     NotRetained(ProjectionId),
+    /// A ready projection that has stored no extension of this number.
+    UnknownExtension {
+        projection: ProjectionId,
+        seq: ExtensionSeq,
+    },
     /// [`ProjectionStore::MAX_PENDING`] jobs are already queued or fitting.
     QueueFull,
     InvalidCursor,

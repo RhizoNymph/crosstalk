@@ -1,0 +1,20 @@
+[invariant]
+id = "analysis.projection.extension-frame-matches"
+statement = "A ProjectionExtension joins a record only with the frame that belongs to it: the same projection, topic version and watermark, the record's capacity as the frame's sample size, its matching and point counts, and every point confirmed in the range the record covers (ProjectionExtension::new)."
+kind = "representation"
+requires = ["type", "unit"]
+rationale = """
+Over HTTP an extension arrives in two halves, the JSON record and the
+frame bytes, as a projection does; a client joining the halves of two
+different extensions would draw points under the wrong range or version.
+The range check also keeps a placed point from contradicting the
+record's settledness.
+"""
+
+[evidence]
+type = "crosstalk_spec::aggregates::projection::extension::ProjectionExtension::new"
+unit = "crosstalk_spec::tests::projection_extension::an_extension_joins_only_its_own_frame"
+
+[evidence-review]
+type = { agent = "true", human = "false" }
+unit = { agent = "true", human = "false" }

@@ -637,6 +637,51 @@
     "permission": "content"
   },
   {
+    "calls": "QueryApi::projection_extensions",
+    "method": "GET",
+    "path": "/projections/{id}/extensions",
+    "args": [
+      {
+        "name": "id",
+        "place": "path",
+        "optional": false
+      },
+      {
+        "name": "after",
+        "place": "query",
+        "optional": true
+      },
+      {
+        "name": "page",
+        "place": "query",
+        "optional": false
+      }
+    ],
+    "status": 200,
+    "content_type": "application/json",
+    "permission": "content"
+  },
+  {
+    "calls": "QueryApi::projection_extension",
+    "method": "GET",
+    "path": "/projections/{id}/extensions/{seq}/frame",
+    "args": [
+      {
+        "name": "id",
+        "place": "path",
+        "optional": false
+      },
+      {
+        "name": "seq",
+        "place": "path",
+        "optional": false
+      }
+    ],
+    "status": 200,
+    "content_type": "application/octet-stream",
+    "permission": "content"
+  },
+  {
     "calls": "QueryApi::verdicts",
     "method": "GET",
     "path": "/transmissions/{id}/verdicts",

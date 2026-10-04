@@ -6,8 +6,13 @@ use crate::aggregates::edge::{
     EdgeKey, EdgeSelector, EdgeTotals, EdgeTransmissionPage, TopologyGraph, Weighting,
 };
 use crate::aggregates::filter::TopologyFilter;
+use crate::aggregates::projection::extension::{
+    ExtensionInfo, ExtensionSeq, NextExtension, ProjectionExtension,
+};
 use crate::aggregates::projection::frame::ProjectionFrame;
-use crate::aggregates::projection::{FitFailure, Projection, ProjectionInfo, ProjectionSpec};
+use crate::aggregates::projection::{
+    FitFailure, Projection, ProjectionInfo, ProjectionLimit, ProjectionSpec,
+};
 use crate::aggregates::quality::DetectionQuality;
 use crate::aggregates::retention::{Pin, PinChange, RetentionPolicy};
 use crate::aggregates::series::{BucketWidth, SeriesGrid, SeriesGrouping, TopologySeries};
@@ -31,6 +36,7 @@ use crate::interfaces::l5_flow::verdicts::{TransmissionVerdicts, VerdictError};
 use crate::interfaces::l5_flow::{
     ChannelLookup, ChannelRegistry, PromoteError, Promoted, RegistryError,
 };
+use crate::interfaces::l6_analysis::extensions::{ExtensionError, ProjectionExtensions};
 use crate::interfaces::l6_analysis::{
     AlertRuleEval, AlertRuleStore, AlertTriage, CatalogError, EmbedError, Embedder,
     ProjectionJobError, ProjectionSource, ProjectionStore, ProjectionStoreError, RuleContext,
@@ -41,10 +47,12 @@ use crate::interfaces::l7_topology::{
     AccessContribution, Activation, EdgeContribution, EdgeError, EdgeQueryError, EdgeStore,
     FrontierSource,
 };
-use crate::paging::{EdgeTransmissionList, ProjectionList, ResourceUseList, SearchList, TopicList};
+use crate::paging::{
+    EdgeTransmissionList, ExtensionList, ProjectionList, ResourceUseList, SearchList, TopicList,
+};
 use crate::paging::{Page, PageRequest};
 use crate::support::{Change, TimeWindow, Timestamp, Watermark};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Dummy, arg, assert_send};
 
@@ -253,6 +261,55 @@ impl ProjectionSource for Dummy {
     async fn sample(&self, _spec: &ProjectionSpec) -> Result<Sample, SampleError> {
         match *self {}
     }
+    async fn extension_sample(
+        &self,
+        _spec: &ProjectionSpec,
+        _covers: TimeWindow,
+        _placed: &BTreeSet<TransmissionId>,
+        _room: ProjectionLimit,
+    ) -> Result<Sample, SampleError> {
+        match *self {}
+    }
+    async fn embeddings(
+        &self,
+        _model: &EmbeddingModel,
+        _transmissions: &[TransmissionId],
+    ) -> Result<Vec<Embedding>, SampleError> {
+        match *self {}
+    }
+}
+
+impl ProjectionExtensions for Dummy {
+    async fn next_extension(
+        &self,
+        _id: ProjectionId,
+    ) -> Result<Option<NextExtension>, ExtensionError> {
+        match *self {}
+    }
+    async fn extend(
+        &mut self,
+        _id: ProjectionId,
+        _covers: TimeWindow,
+        _frame: ProjectionFrame,
+        _at: Timestamp,
+    ) -> Result<ExtensionSeq, ExtensionError> {
+        match *self {}
+    }
+    async fn extensions(
+        &self,
+        _id: ProjectionId,
+        _after: Option<ExtensionSeq>,
+        _page: &PageRequest<ExtensionList>,
+    ) -> Result<Page<ExtensionInfo, ExtensionList>, ProjectionStoreError> {
+        match *self {}
+    }
+    async fn extension(
+        &self,
+        _id: ProjectionId,
+        _seq: ExtensionSeq,
+    ) -> Result<ProjectionExtension, ProjectionStoreError> {
+        match *self {}
+    }
 }
 
 impl RuleContext for Dummy {
@@ -370,6 +427,15 @@ fn projection_store<T: ProjectionStore>(x: &mut T, never: &Dummy) {
 
 fn projection_source<T: ProjectionSource>(x: &T, never: &Dummy) {
     assert_send(x.sample(arg(never)));
+    assert_send(x.extension_sample(arg(never), arg(never), arg(never), arg(never)));
+    assert_send(x.embeddings(arg(never), arg(never)));
+}
+
+fn projection_extensions<T: ProjectionExtensions>(x: &mut T, never: &Dummy) {
+    assert_send(x.next_extension(arg(never)));
+    assert_send(x.extend(arg(never), arg(never), arg(never), arg(never)));
+    assert_send(x.extensions(arg(never), arg(never), arg(never)));
+    assert_send(x.extension(arg(never), arg(never)));
 }
 
 fn rule_context<T: RuleContext>(x: &T, never: &Dummy) {
@@ -533,6 +599,7 @@ fn l6_analysis_futures_are_send() {
     let _ = search_index::<Dummy>;
     let _ = projection_store::<Dummy>;
     let _ = projection_source::<Dummy>;
+    let _ = projection_extensions::<Dummy>;
     let _ = rule_context::<Dummy>;
     let _ = alert_rule_eval::<Dummy, Dummy>;
     let _ = alert_triage::<Dummy>;

@@ -5,6 +5,7 @@ use crate::aggregates::alert::Alert;
 use crate::aggregates::alert::rules::AlertRuleDef;
 use crate::aggregates::edge::{EdgeSelector, EdgeTransmissionPage, TopologyGraph, Weighting};
 use crate::aggregates::filter::{TopicVersionSelector, TopologyFilter};
+use crate::aggregates::projection::extension::{ExtensionInfo, ExtensionSeq, ProjectionExtension};
 use crate::aggregates::projection::{Projection, ProjectionInfo, ProjectionParams};
 use crate::aggregates::quality::DetectionQuality;
 use crate::aggregates::series::{SeriesGrid, SeriesGrouping, TopologySeries};
@@ -45,7 +46,7 @@ use crate::paging::{
     AgentList, AlertList, AlertRuleList, AuditList, ChannelList, DeadLetterList,
     EdgeTransmissionList, ProjectionList, ResourceUseList, SearchList, TopicList, TransmissionList,
 };
-use crate::paging::{Page, PageRequest};
+use crate::paging::{ExtensionList, Page, PageRequest};
 use crate::support::{TimeWindow, Watermark};
 use std::collections::BTreeMap;
 
@@ -302,6 +303,23 @@ impl QueryApi for Dummy {
     ) -> Result<Projection, QueryError> {
         match *self {}
     }
+    async fn projection_extensions(
+        &self,
+        _caller: &Caller,
+        _id: ProjectionId,
+        _after: Option<ExtensionSeq>,
+        _page: &PageRequest<ExtensionList>,
+    ) -> Result<Page<ExtensionInfo, ExtensionList>, QueryError> {
+        match *self {}
+    }
+    async fn projection_extension(
+        &self,
+        _caller: &Caller,
+        _id: ProjectionId,
+        _seq: ExtensionSeq,
+    ) -> Result<ProjectionExtension, QueryError> {
+        match *self {}
+    }
     async fn verdicts(
         &self,
         _caller: &Caller,
@@ -384,6 +402,8 @@ fn query_api<T: QueryApi>(x: &T, never: &Dummy) {
     assert_send(x.projection_status(arg(never), arg(never)));
     assert_send(x.projections(arg(never), arg(never)));
     assert_send(x.projection(arg(never), arg(never)));
+    assert_send(x.projection_extensions(arg(never), arg(never), arg(never), arg(never)));
+    assert_send(x.projection_extension(arg(never), arg(never), arg(never)));
     assert_send(x.verdicts(arg(never), arg(never)));
     assert_send(x.detection_quality(arg(never), arg(never)));
     assert_send(x.audit(arg(never), arg(never), arg(never)));

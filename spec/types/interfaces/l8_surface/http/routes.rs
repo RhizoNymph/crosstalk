@@ -55,6 +55,9 @@ pub enum Route {
     Projections,
     /// `QueryApi::projection`: the frame bytes.
     ProjectionFrame,
+    ProjectionExtensions,
+    /// `QueryApi::projection_extension`: the extension's frame bytes.
+    ProjectionExtensionFrame,
     // QueryApi: verdicts, audit, operators, export
     Verdicts,
     DetectionQuality,
@@ -71,7 +74,7 @@ pub enum Route {
 
 /// The number of routes before the actions: every one but the actions and
 /// the live feed.
-const BEFORE_ACTIONS: usize = 39;
+const BEFORE_ACTIONS: usize = 41;
 
 impl Route {
     /// Every route, in [`Route::index`] order: the non-action routes in
@@ -112,6 +115,8 @@ impl Route {
             Self::ProjectionStatus,
             Self::Projections,
             Self::ProjectionFrame,
+            Self::ProjectionExtensions,
+            Self::ProjectionExtensionFrame,
             Self::Verdicts,
             Self::DetectionQuality,
             Self::Audit,
@@ -161,12 +166,14 @@ impl Route {
             Self::ProjectionStatus => 30,
             Self::Projections => 31,
             Self::ProjectionFrame => 32,
-            Self::Verdicts => 33,
-            Self::DetectionQuality => 34,
-            Self::Audit => 35,
-            Self::Operators => 36,
-            Self::Export => 37,
-            Self::Present => 38,
+            Self::ProjectionExtensions => 33,
+            Self::ProjectionExtensionFrame => 34,
+            Self::Verdicts => 35,
+            Self::DetectionQuality => 36,
+            Self::Audit => 37,
+            Self::Operators => 38,
+            Self::Export => 39,
+            Self::Present => 40,
             Self::Action(kind) => BEFORE_ACTIONS + kind.index(),
             Self::Live => BEFORE_ACTIONS + ActionKind::ALL.len(),
         }
@@ -506,6 +513,31 @@ impl Route {
                 },
                 Content,
                 "projection",
+            ),
+            Self::ProjectionExtensions => (
+                Method::Get,
+                "/projections/{id}/extensions",
+                const {
+                    &[
+                        Arg::path("id"),
+                        Arg::optional_query("after"),
+                        Arg::query("page"),
+                    ]
+                },
+                JSON_OK,
+                Content,
+                "projection_extensions",
+            ),
+            Self::ProjectionExtensionFrame => (
+                Method::Get,
+                "/projections/{id}/extensions/{seq}/frame",
+                const { &[Arg::path("id"), Arg::path("seq")] },
+                Success {
+                    status: Status::Ok,
+                    body: ResponseBody::Frame,
+                },
+                Content,
+                "projection_extension",
             ),
             Self::Verdicts => (
                 Method::Get,

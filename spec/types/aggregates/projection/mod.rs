@@ -47,11 +47,15 @@
 //! to `Queued` (`requeue`) once its lease lapses, so a crash never fails a
 //! job. Only deterministic problems fail one ([`FitFailure`]).
 //!
+//! **Extensions.** A ready projection whose fit read the provisional tail
+//! grows by extensions: settled transmissions placed onto the fit without
+//! moving a fitted point ([`extension`]).
+//!
 //! **Retention.** A projection's [`ProjectionInfo`] (spec, requester and
 //! status) is kept for as long as the audit log. Its frame is kept for
 //! [`FrameRetention`] after it was fitted (config
 //! `projection.frame_retention_days`, default 180, reported by
-//! `QueryApi::present`), then dropped, and the projection becomes `Expired`: reading it returns
+//! `QueryApi::present`), then dropped with its extensions, and the projection becomes `Expired`: reading it returns
 //! `ProjectionNotRetained`, while its spec still says exactly what it was and
 //! can be fitted again with the same seed. The catalog keeps every
 //! version's topics (`TopicCatalog::topics`), so a frame's topic ids always
@@ -78,6 +82,7 @@
 //!
 //! [`TopologyFilter`]: crate::aggregates::filter::TopologyFilter
 
+pub mod extension;
 pub mod frame;
 
 use std::num::{NonZeroU16, NonZeroU32, NonZeroU64};

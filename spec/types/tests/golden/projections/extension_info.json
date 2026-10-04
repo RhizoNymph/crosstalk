@@ -1,0 +1,17 @@
+{
+  "projection": "01J9Z3K8M4Q7R2T5V6W8X9Y0ZA",
+  "seq": 1,
+  "topic_version": 2,
+  "covers": {
+    "start": "2026-10-04T11:00:00.000000Z",
+    "end": "2026-10-04T11:15:00.000000Z"
+  },
+  "watermark": {
+    "at": "2026-10-04T11:15:00.000000Z",
+    "bucket_width": 60000000
+  },
+  "matching": 340,
+  "capacity": 1200,
+  "points": 340,
+  "placed_at": "2026-10-04T11:15:30.000000Z"
+}

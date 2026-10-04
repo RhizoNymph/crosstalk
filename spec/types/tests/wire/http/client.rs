@@ -17,6 +17,7 @@ use crate::aggregates::edge::{
     EdgeSelector, EdgeTransmissionPage, TopologyFilter, TopologyGraph, Weighting,
 };
 use crate::aggregates::filter::TopicVersionSelector;
+use crate::aggregates::projection::extension::{ExtensionInfo, ExtensionSeq, ProjectionExtension};
 use crate::aggregates::projection::{Projection, ProjectionInfo, ProjectionParams};
 use crate::aggregates::quality::DetectionQuality;
 use crate::aggregates::series::{SeriesGrid, SeriesGrouping, TopologySeries};
@@ -57,8 +58,8 @@ use crate::interfaces::l8_surface::{
 };
 use crate::paging::{
     AgentList, AlertList, AlertRuleList, AuditList, ChannelList, DeadLetterList,
-    EdgeTransmissionList, Page, PageRequest, ProjectionList, ResourceUseList, SearchList,
-    TopicList, TransmissionList,
+    EdgeTransmissionList, ExtensionList, Page, PageRequest, ProjectionList, ResourceUseList,
+    SearchList, TopicList, TransmissionList,
 };
 use crate::support::{NonBlank, TimeWindow};
 
@@ -455,6 +456,29 @@ impl QueryApi for TableClient {
         self.send(Route::ProjectionFrame, |b| b.path("id", &id))
     }
 
+    async fn projection_extensions(
+        &self,
+        _: &Caller,
+        id: ProjectionId,
+        after: Option<ExtensionSeq>,
+        page: &PageRequest<ExtensionList>,
+    ) -> Result<Page<ExtensionInfo, ExtensionList>, QueryError> {
+        self.send(Route::ProjectionExtensions, |b| {
+            b.path("id", &id).query("after", &after).query("page", page)
+        })
+    }
+
+    async fn projection_extension(
+        &self,
+        _: &Caller,
+        id: ProjectionId,
+        seq: ExtensionSeq,
+    ) -> Result<ProjectionExtension, QueryError> {
+        self.send(Route::ProjectionExtensionFrame, |b| {
+            b.path("id", &id).path("seq", &seq)
+        })
+    }
+
     async fn verdicts(
         &self,
         _: &Caller,
@@ -532,6 +556,8 @@ pub(super) fn every_call(with_none: bool) -> Vec<(Route, EncodedRequest)> {
     let alert = id(AlertId::from_ulid_text, ULID_A);
     let rule = id(AlertRuleId::from_ulid_text, ULID_B);
     let projection = id(ProjectionId::from_ulid_text, ULID_B);
+    let extension = ExtensionSeq::FIRST;
+    let after = (!with_none).then_some(extension);
     let w = window();
     // Every call answers `NotFound`; what matters is what it recorded.
     let _ = ready(client.channel(c, channel(), some_window));
@@ -578,6 +604,8 @@ pub(super) fn every_call(with_none: bool) -> Vec<(Route, EncodedRequest)> {
     let _ = ready(client.projection_status(c, projection));
     let _ = ready(client.projections(c, &page()));
     let _ = ready(client.projection(c, projection));
+    let _ = ready(client.projection_extensions(c, projection, after, &page()));
+    let _ = ready(client.projection_extension(c, projection, extension));
     let _ = ready(client.verdicts(c, transmission()));
     let _ = ready(client.detection_quality(c, w));
     let _ = ready(client.audit(c, &AuditFilter::default(), &page()));

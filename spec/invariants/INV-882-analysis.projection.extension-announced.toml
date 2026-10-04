@@ -1,0 +1,18 @@
+[invariant]
+id = "analysis.projection.extension-announced"
+statement = "ProjectionExtensions::extend stores an extension and publishes Changed::Projection for its projection in one transaction, so the feed's ProjectionReady tells a client following the projection to read the extensions after its last; a refused extension publishes nothing."
+kind = "coordination"
+requires = ["unit", "dst"]
+rationale = """
+A followed projection learns of new points only from the feed; without
+the notification it would poll, and a notification before the store
+commits would send the client to read an extension that is not there yet.
+"""
+
+[evidence]
+unit = "crosstalk_memory::analysis::tests::extension::extensions_continue_the_chain_and_announce_their_projection"
+dst = "crosstalk_analysis::dst::extension_announced_after_commit"
+
+[evidence-review]
+unit = { agent = "true", human = "false" }
+dst = { agent = "false", human = "false" }

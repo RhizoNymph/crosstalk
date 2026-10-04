@@ -1,0 +1,24 @@
+[invariant]
+id = "analysis.projection.extension-settled-and-counted"
+statement = "Every ExtensionInfo covers a range ending at or before the watermark it was read under, that watermark is no later than its placement, and it placed exactly min(matching, capacity) points, at least one (ExtensionInfo::new, also on decode)."
+kind = "representation"
+requires = ["type", "unit"]
+rationale = """
+A cited (projection, extension) pair must be final like the fit's settled
+buckets: an extension reaching past its watermark could still gain
+transmissions and would read differently later. The count rule keeps an
+extension's sample bounded by the room it was given, so a projection never
+exceeds its limit, and an empty extension would only add a number to the
+chain.
+"""
+
+[evidence]
+type = "crosstalk_spec::aggregates::projection::extension::ExtensionInfo::new"
+unit = [
+    "crosstalk_spec::tests::projection_extension::an_extension_record_holds_only_settled_points_within_its_room",
+    "crosstalk_spec::tests::wire::analysis::extensions::extension_records_refuse_what_their_constructor_refuses",
+]
+
+[evidence-review]
+type = { agent = "true", human = "false" }
+unit = { agent = "true", human = "false" }

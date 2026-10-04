@@ -56,7 +56,7 @@
 //! | `VerdictChanged { id }` | `Verdict` | L5 verdict store: a verdict set or withdrawn | `verdicts`, `detection_quality`, `transmissions_by_id`, and views filtered with `FalseDetections::Exclude` |
 //! | `Watermark { watermark }` | `Watermark` | L7 edge store: watermark advance | every `Watermarked` query: `topology`, `channel_topology`, `series`, `overview`, `edge_transmissions`, `channel_resources`, `channel`, `channels`, `agents`, `agent`, `topic_sizes` |
 //! | `TopicVersionReady { version }` | `TopicVersion` | L6 catalog: version ready, active or superseded; pinned, unpinned or dropped | `topic_versions`, then topic-scoped queries if the active version changed |
-//! | `ProjectionReady { id }` | `Projection` | L6 projection store: job ready or failed, frame expired | `projection_status`, then `projection` |
+//! | `ProjectionReady { id }` | `Projection` | L6 projection store: job ready or failed, extension stored, frame expired | `projection_status`, then `projection` and `projection_extensions` after the last extension held |
 //! | `TrafficChanged { buckets }` | `Traffic` | L7 edge store: edge or access buckets changed (coalesced, at most one per traffic coalescing interval) | every `Watermarked` query whose window meets `buckets` (or has none), and `channel` and `channels` whatever their window, since a row's last activity is over all time |
 //!
 //! **Permissions.** Subscribing needs `View`. Every event except
@@ -144,8 +144,9 @@ pub enum UiEvent {
     TopicVersionReady {
         version: TopicModelVersion,
     },
-    /// Projection job `id` finished (ready or failed) or its frame expired.
-    /// A client waiting on it, or showing it, re-queries.
+    /// Projection job `id` finished (ready or failed), gained an extension,
+    /// or its frame expired. A client waiting on it, or showing it,
+    /// re-queries.
     ProjectionReady {
         id: ProjectionId,
     },

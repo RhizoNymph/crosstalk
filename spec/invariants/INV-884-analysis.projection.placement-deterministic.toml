@@ -1,0 +1,18 @@
+[invariant]
+id = "analysis.projection.placement-deterministic"
+statement = "LayoutFitter::place is a function of the fit (its embeddings, coordinates and params) and the new embeddings alone: the same inputs give the same coordinates bit for bit whatever was placed before, and it moves no fitted point."
+kind = "domain"
+property = "postcondition"
+requires = ["unit"]
+rationale = """
+An extension is stored once and read back, but a re-run of the extender
+after a crash must place the same points the same way, or two replicas
+would disagree; a placement that moved fitted points would break every
+selection made on the fit.
+"""
+
+[evidence]
+unit = "crosstalk_analysis::tests::placement_is_deterministic_and_keeps_the_fit"
+
+[evidence-review]
+unit = { agent = "false", human = "false" }

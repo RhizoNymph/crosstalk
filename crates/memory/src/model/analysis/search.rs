@@ -17,7 +17,7 @@ use proptest::prelude::*;
 use crosstalk_spec::aggregates::edge::RouteKind;
 use crosstalk_spec::aggregates::filter::{FalseDetections, TopicVersionSelector, TopologyFilter};
 use crosstalk_spec::aggregates::projection::{ProjectionLimit, ProjectionParams, ProjectionSpec};
-use crosstalk_spec::aggregates::topic::{EmbeddingModel, Topic, TopicModelVersion};
+use crosstalk_spec::aggregates::topic::{Embedding, EmbeddingModel, Topic, TopicModelVersion};
 use crosstalk_spec::derived::flow::transmission::{DelegationDirection, Route};
 use crosstalk_spec::derived::flow::verdict::{Verdict, VerdictRevision};
 use crosstalk_spec::ids::{TopicId, TransmissionId};
@@ -128,6 +128,24 @@ impl ProjectionSource for ReferenceSearch {
         spec: &ProjectionSpec,
     ) -> impl Future<Output = Result<Sample, SampleError>> + Send {
         self.source.sample(spec)
+    }
+
+    fn extension_sample(
+        &self,
+        spec: &ProjectionSpec,
+        covers: TimeWindow,
+        placed: &BTreeSet<TransmissionId>,
+        room: ProjectionLimit,
+    ) -> impl Future<Output = Result<Sample, SampleError>> + Send {
+        self.source.extension_sample(spec, covers, placed, room)
+    }
+
+    fn embeddings(
+        &self,
+        model: &EmbeddingModel,
+        transmissions: &[TransmissionId],
+    ) -> impl Future<Output = Result<Vec<Embedding>, SampleError>> + Send {
+        self.source.embeddings(model, transmissions)
     }
 }
 

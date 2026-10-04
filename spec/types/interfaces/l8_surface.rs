@@ -119,7 +119,9 @@
 //! records a queued job and returns its id at once; the fit runs in the
 //! background ([`crate::aggregates::projection`]). `projection_status` and
 //! `projections` report jobs; `projection` returns a ready projection's
-//! stored frame, identical on every read until its frame expires.
+//! stored frame, identical on every read until its frame expires;
+//! `projection_extensions` and `projection_extension` return the settled
+//! points a followed projection gained since, placed onto its fit.
 //!
 //! **Export.** `export` streams one dataset (transmissions, edge or access
 //! buckets, topics, a stored projection, verdicts) between a header and a
@@ -165,6 +167,7 @@ use crate::aggregates::edge::{
     EdgeSelector, EdgeTransmissionPage, TopologyFilter, TopologyGraph, Weighting,
 };
 use crate::aggregates::filter::TopicVersionSelector;
+use crate::aggregates::projection::extension::{ExtensionInfo, ExtensionSeq, ProjectionExtension};
 use crate::aggregates::projection::{Projection, ProjectionInfo, ProjectionParams};
 use crate::aggregates::quality::DetectionQuality;
 use crate::aggregates::series::{SeriesGrid, SeriesGrouping, TopologySeries};
@@ -181,8 +184,8 @@ use crate::interfaces::l2_transport::{ConsumerGroup, DeadLetter};
 use crate::interfaces::l6_analysis::SearchResults;
 use crate::paging::{
     AgentList, AlertList, AlertRuleList, AuditList, ChannelList, DeadLetterList,
-    EdgeTransmissionList, Page, PageRequest, ProjectionList, ResourceUseList, SearchList,
-    TopicList, TransmissionList,
+    EdgeTransmissionList, ExtensionList, Page, PageRequest, ProjectionList, ResourceUseList,
+    SearchList, TopicList, TransmissionList,
 };
 use crate::support::TimeWindow;
 use crate::wire::WireRequest;
@@ -681,6 +684,35 @@ pub trait QueryApi {
         caller: &Caller,
         id: ProjectionId,
     ) -> impl Future<Output = Result<Projection, QueryError>> + Send;
+
+    /// Content. A page of the projection's extensions numbered after
+    /// `after` (every one when `None`), newest first
+    /// ([`crate::aggregates::projection::extension`]): the settled points a
+    /// followed projection gained since the client's last, each placed onto
+    /// the fit without moving a fitted point. A projection that takes no
+    /// extension (its fit read only settled transmissions) answers an empty
+    /// page. Unknown is `NotFound`; queued or fitting is
+    /// `Conflict(ProjectionNotReady)`; failed is
+    /// `Conflict(ProjectionFailed)`; expired is `ProjectionNotRetained`:
+    /// extensions expire with the frame.
+    fn projection_extensions(
+        &self,
+        caller: &Caller,
+        id: ProjectionId,
+        after: Option<ExtensionSeq>,
+        page: &PageRequest<ExtensionList>,
+    ) -> impl Future<Output = Result<Page<ExtensionInfo, ExtensionList>, QueryError>> + Send;
+
+    /// Content. Extension `seq` of the projection: its record and its
+    /// points, the same on every read. Fails as `projection_extensions`
+    /// does, and with `NotFound` for a number the projection has not
+    /// stored.
+    fn projection_extension(
+        &self,
+        caller: &Caller,
+        id: ProjectionId,
+        seq: ExtensionSeq,
+    ) -> impl Future<Output = Result<ProjectionExtension, QueryError>> + Send;
 
     /// View. Every verdict record of the transmission, oldest first
     /// (`TransmissionVerdicts::log`); its last record is the current

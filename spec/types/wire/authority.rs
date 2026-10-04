@@ -38,6 +38,7 @@
 //! | `ExportHeader`, `ExportRecord` | caller, time | 2 |
 //! | `ExportLine` | holds an `ExportHeader` | 2 |
 //! | `ProjectionInfo` | requester, time | 2 |
+//! | `ExtensionInfo` | placement time, the watermark read | 2 |
 //! | `ProjectionSpec` | the topic version and embedding model resolved when the request was accepted | 2 |
 //! | `AlertRuleDef` | creator, time | 2 |
 //! | `Alert`, `AlertState` | who acknowledged or resolved, when | 2 |
@@ -139,6 +140,7 @@ use serde::de::DeserializeOwned;
 
 use super::WireRequest;
 use crate::aggregates::alert::{Alert, AlertRule, AlertRuleDef, AlertState};
+use crate::aggregates::projection::extension::ExtensionInfo;
 use crate::aggregates::projection::{ProjectionInfo, ProjectionSpec};
 use crate::aggregates::retention::{Pin, Retention};
 use crate::derived::flow::channel::policy::{
@@ -190,6 +192,7 @@ assert_not_impl!(ExportHeader: WireRequest);
 assert_not_impl!(ExportRecord: WireRequest);
 assert_not_impl!(ExportLine: WireRequest);
 assert_not_impl!(ProjectionInfo: WireRequest);
+assert_not_impl!(ExtensionInfo: WireRequest);
 assert_not_impl!(ProjectionSpec: WireRequest);
 assert_not_impl!(AlertRuleDef: WireRequest);
 assert_not_impl!(Alert: WireRequest);

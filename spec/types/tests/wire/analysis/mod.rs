@@ -9,6 +9,7 @@ use crate::aggregates::topic::{Embedding, EmbeddingModel, TopicModelVersion};
 use crate::ids::{OperatorId, TopicId};
 use crate::support::{Similarity, Timestamp};
 
+mod extensions;
 mod insight;
 mod projections;
 mod rules;

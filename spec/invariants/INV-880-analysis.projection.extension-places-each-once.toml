@@ -1,0 +1,22 @@
+[invariant]
+id = "analysis.projection.extension-places-each-once"
+statement = "No transmission is placed twice in a projection: ProjectionExtensions::extend refuses an extension holding a transmission the fit or an earlier extension placed (AlreadyPlaced), and ProjectionSource::extension_sample leaves out every transmission it is given as placed, samples only transmissions confirmed in the extension's range, and keeps at most the room left by smallest sample key."
+kind = "domain"
+property = "invariant"
+requires = ["unit"]
+rationale = """
+The first extension re-covers the fit's provisional tail, where the fit
+already placed some transmissions; a repeat would draw one transmission as
+two points and count it twice in a lasso. Taking the room by the fit's
+sample key keeps an extended projection a deterministic sample of its
+transmissions.
+"""
+
+[evidence]
+unit = [
+    "crosstalk_memory::analysis::tests::extension::an_extension_off_the_chain_or_repeating_a_point_is_refused",
+    "crosstalk_memory::analysis::tests::search::an_extension_samples_its_range_without_what_was_placed",
+]
+
+[evidence-review]
+unit = { agent = "true", human = "false" }
