@@ -1,6 +1,7 @@
 //! The shared building blocks on the wire, and the checked ones refusing
 //! what their constructors refuse.
 
+use crate::tests::wire::watermark;
 use std::num::{NonZeroU16, NonZeroU32};
 
 use super::harness::{assert_golden, assert_rejected, assert_round_trips};
@@ -9,7 +10,6 @@ use crate::aggregates::watermark::Watermarked;
 use crate::ids::AgentId;
 use crate::support::{
     ByteRange, Capped, Change, DisplayText, NonBlank, NonEmpty, Share, Similarity, TimeWindow,
-    Watermark,
 };
 
 const AREA: &str = "support";
@@ -58,13 +58,13 @@ fn support_goldens() {
     assert_golden(
         AREA,
         "watermark",
-        &Watermark(ts("2026-10-04T12:00:00.000000Z")),
+        &watermark(ts("2026-10-04T12:00:00.000000Z")),
     );
     assert_golden(
         AREA,
         "watermarked",
         &Watermarked {
-            watermark: Watermark(ts("2026-10-04T12:00:00.000000Z")),
+            watermark: watermark(ts("2026-10-04T12:00:00.000000Z")),
             value: 42u64,
         },
     );
@@ -161,7 +161,25 @@ fn fieldless_enums_are_strings() {
 #[test]
 fn watermarked_refuses_unknown_fields() {
     assert_rejected::<Watermarked<u64>>(
-        r#"{"watermark": "2026-10-04T12:00:00.000000Z", "value": 1, "stale": false}"#,
+        r#"{"watermark": {"at": "2026-10-04T12:00:00.000000Z", "bucket_width": 60000000}, "value": 1, "stale": false}"#,
         "unknown field `stale`",
+    );
+}
+
+/// `canonical.watermark.on-bucket-boundary`: a watermark carries its bucket
+/// width, and a time off that width's boundaries does not decode.
+#[test]
+fn a_watermark_off_its_bucket_boundary_does_not_decode() {
+    assert_rejected::<crate::aggregates::watermark::Watermark>(
+        r#"{"at": "2026-10-04T12:00:30.000000Z", "bucket_width": 60000000}"#,
+        "watermark",
+    );
+    assert_rejected::<crate::aggregates::watermark::Watermark>(
+        r#""2026-10-04T12:00:00.000000Z""#,
+        "invalid type",
+    );
+    assert_rejected::<crate::aggregates::watermark::Watermark>(
+        r#"{"at": "2026-10-04T12:00:00.000000Z", "bucket_width": 0}"#,
+        "invalid value",
     );
 }

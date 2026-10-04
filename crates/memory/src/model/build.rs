@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use crosstalk_spec::aggregates::series::BucketWidth;
 use crosstalk_spec::aggregates::topic::{Embedding, EmbeddingModel, Topic, TopicModelVersion};
+use crosstalk_spec::aggregates::watermark::Watermark;
 use crosstalk_spec::derived::flow::timing::CorrelationTiming;
 use crosstalk_spec::ids::{
     AccessId, AgentId, AlertRuleId, AuditId, ChannelId, OperatorId, ProjectionId, SinkId, TopicId,
@@ -113,6 +114,12 @@ pub fn topic(
         centroid,
         fitted_at,
     }
+}
+
+/// A watermark at `micros` over one-microsecond buckets, so any time is a
+/// boundary: for stores that read a watermark without owning buckets.
+pub fn watermark(micros: u64) -> Watermark {
+    Watermark::floor(ts(micros), bucket_width(1))
 }
 
 /// One-microsecond-aligned buckets of `micros`.

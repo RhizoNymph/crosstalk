@@ -10,6 +10,7 @@ use std::num::NonZeroU32;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::aggregates::series::BucketWidth;
 use crate::wire::{Rejected, WireRequest, decode_text};
 
 /// A list with at least one element.
@@ -695,7 +696,86 @@ pub enum Change {
 /// matches and suspected-to-confirmed upgrades can still change buckets at or
 /// after it; nothing changes a bucket before it. Every aggregate response
 /// reports one, so a cited view can say what was settled when it was taken.
-/// On the wire, its timestamp.
+///
+/// Built only through [`Watermark::new`], [`Watermark::floor`],
+/// [`Watermark::epoch`] or `Watermark::settled`: its time is always a
+/// boundary of the bucket width it carries (a multiple of the width from
+/// the Unix epoch), so a client comparing it with bucket edges never meets
+/// a watermark inside a bucket. It carries its width because a time alone
+/// cannot say which boundaries it must sit on.
+///
+/// Ordered by time, then width; one gateway has one width, so its
+/// watermarks are ordered by time alone.
+///
+/// On the wire, `{"at": "<timestamp>", "bucket_width": <micros>}`, decoded
+/// through [`Watermark::new`], so a time off the width's boundaries is a
+/// decode error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Watermark(pub Timestamp);
+#[serde(rename_all = "snake_case", try_from = "RawWatermark")]
+pub struct Watermark {
+    at: Timestamp,
+    bucket_width: BucketWidth,
+}
+
+/// A time that is not a boundary of the bucket width it was given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OffBoundary {
+    pub at: Timestamp,
+    pub bucket_width: BucketWidth,
+}
+
+/// [`Watermark`]'s fields, decoded without the check.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+struct RawWatermark {
+    at: Timestamp,
+    bucket_width: BucketWidth,
+}
+
+impl TryFrom<RawWatermark> for Watermark {
+    type Error = Rejected<OffBoundary>;
+
+    fn try_from(raw: RawWatermark) -> Result<Self, Self::Error> {
+        Self::new(raw.at, raw.bucket_width).map_err(|error| Rejected::new("watermark", error))
+    }
+}
+
+impl Watermark {
+    /// `at` as a watermark of `bucket_width`; refused unless `at` is a
+    /// boundary of it.
+    pub fn new(at: Timestamp, bucket_width: BucketWidth) -> Result<Self, OffBoundary> {
+        if bucket_width.is_boundary(at) {
+            Ok(Self { at, bucket_width })
+        } else {
+            Err(OffBoundary { at, bucket_width })
+        }
+    }
+
+    /// The latest boundary of `bucket_width` at or before `at`.
+    pub fn floor(at: Timestamp, bucket_width: BucketWidth) -> Self {
+        let micros = at.as_micros();
+        Self {
+            at: Timestamp::from_micros(micros - micros % bucket_width.as_micros().get()),
+            bucket_width,
+        }
+    }
+
+    /// The Unix epoch, a boundary of every width: where an edge store's
+    /// watermark starts.
+    pub fn epoch(bucket_width: BucketWidth) -> Self {
+        Self {
+            at: Timestamp::from_micros(0),
+            bucket_width,
+        }
+    }
+
+    /// The time before which every bucket is final.
+    pub fn at(self) -> Timestamp {
+        self.at
+    }
+
+    /// The width of the buckets whose boundary `at` is.
+    pub fn bucket_width(self) -> BucketWidth {
+        self.bucket_width
+    }
+}

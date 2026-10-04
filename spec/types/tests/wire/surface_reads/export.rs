@@ -3,6 +3,7 @@
 //! audit events. `ExportRecord` itself is left to the audit area, whose
 //! caller field is changing shape.
 
+use crate::tests::wire::watermark as minute_watermark;
 use std::num::NonZeroU16;
 use std::path::PathBuf;
 
@@ -183,7 +184,7 @@ fn export_id() -> ExportId {
 }
 
 fn watermark() -> Watermark {
-    Watermark(ts("2026-10-04T12:00:00.000000Z"))
+    minute_watermark(ts("2026-10-04T12:00:00.000000Z"))
 }
 
 fn model() -> EmbeddingModel {
@@ -235,7 +236,7 @@ fn fitted() -> Fitted {
     Fitted {
         started_at: ts("2026-10-04T00:10:00.000000Z"),
         fitted_at: ts("2026-10-04T00:12:31.904000Z"),
-        watermark: Watermark(ts("2026-10-04T00:05:00.000000Z")),
+        watermark: minute_watermark(ts("2026-10-04T00:05:00.000000Z")),
         matching: 1_830,
         points: 1_830,
     }
@@ -295,7 +296,10 @@ fn export_headers_are_decoded_through_their_constructor() {
         assert_rejected::<ExportHeader>(&edited(&scoped, edit), reason);
     };
     reject(
-        &|json| *field(json, "watermark") = "2026-10-04T12:06:00.000000Z".into(),
+        &|json| {
+            *field(json, "watermark") =
+                json!({"at": "2026-10-04T12:06:00.000000Z", "bucket_width": 60_000_000})
+        },
         "invalid export header: WatermarkAfterStart",
     );
     let verdicts_basis =

@@ -8,14 +8,14 @@ use crate::aggregates::projection::{
 };
 use crate::aggregates::topic::TopicModelVersion;
 use crate::ids::{ProjectionId, TopicId};
-use crate::support::{Finite, Watermark};
-use crate::tests::fixtures::{agent, at, channel, transmission};
+use crate::support::Finite;
+use crate::tests::fixtures::{agent, at, channel, transmission, watermark};
 
 fn header(limit: u32, matching: u64) -> FrameHeader {
     FrameHeader {
         projection: ProjectionId::from_ulid(0xABCD),
         topic_version: TopicModelVersion(3),
-        watermark: Watermark(at(1_000)),
+        watermark: watermark(at(1_000)),
         limit: ProjectionLimit::new(limit).expect("fixture limit in range"),
         matching,
     }
@@ -374,6 +374,7 @@ fn header_fields_sit_at_their_offsets() {
     );
     assert_eq!((u64_at(48), u64_at(56)), (1_000, 3));
     assert_eq!(u32_at(64), 1, "one channel");
+    assert_eq!(u64_at(68), 1, "the watermark's bucket width");
     assert!(bytes[RESERVED_AT..HEADER_LEN].iter().all(|b| *b == 0));
 }
 
@@ -459,12 +460,51 @@ fn decode_rejects_bad_magic_and_format() {
 #[test]
 fn decode_rejects_format_1_frames() {
     // Format 1 had no channel column and a 64-byte header.
-    assert_eq!(FORMAT, 2);
+    assert_eq!(FORMAT, 3);
     let mut bytes = frame().encode();
     bytes[4..6].copy_from_slice(&1u16.to_le_bytes());
     assert_eq!(
         ProjectionFrame::decode(&bytes),
         Err(FrameDecodeError::UnsupportedFormat(1))
+    );
+}
+
+#[test]
+fn decode_rejects_format_2_frames() {
+    // Format 2 had no bucket width, so its watermark was a bare time.
+    let mut bytes = frame().encode();
+    bytes[4..6].copy_from_slice(&2u16.to_le_bytes());
+    assert_eq!(
+        ProjectionFrame::decode(&bytes),
+        Err(FrameDecodeError::UnsupportedFormat(2))
+    );
+}
+
+/// `canonical.watermark.on-bucket-boundary`: a frame's watermark decodes
+/// only with a non-zero width whose boundary its time is.
+#[test]
+fn decode_rejects_a_watermark_off_its_bucket_boundary() {
+    let mut bytes = frame().encode();
+    bytes[68..76].copy_from_slice(&0u64.to_le_bytes());
+    assert_eq!(
+        ProjectionFrame::decode(&bytes),
+        Err(FrameDecodeError::ZeroBucketWidth)
+    );
+    // 1,000 µs is not a multiple of 300 µs.
+    let mut bytes = frame().encode();
+    bytes[68..76].copy_from_slice(&300u64.to_le_bytes());
+    assert!(matches!(
+        ProjectionFrame::decode(&bytes),
+        Err(FrameDecodeError::Watermark(_))
+    ));
+    // 1,000 µs is a multiple of 500 µs.
+    let mut bytes = frame().encode();
+    bytes[68..76].copy_from_slice(&500u64.to_le_bytes());
+    let decoded = ProjectionFrame::decode(&bytes).expect("on a 500 µs boundary");
+    assert_eq!(decoded.header().watermark.at(), at(1_000));
+    assert_eq!(
+        decoded.header().watermark.bucket_width().as_micros().get(),
+        500
     );
 }
 

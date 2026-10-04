@@ -568,7 +568,7 @@ impl ProjectionInfo {
             return Err(InvalidProjectionInfo::TimestampsOutOfOrder);
         }
         if let Some(fit) = fitted {
-            if fit.watermark.0 > fit.started_at {
+            if fit.watermark.at() > fit.started_at {
                 return Err(InvalidProjectionInfo::WatermarkAfterStart);
             }
             let expected = fit

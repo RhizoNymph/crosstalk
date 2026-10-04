@@ -3,10 +3,11 @@
 //! backpressure, no group checks; the real bus is crosstalk-transport's.
 
 use std::collections::{HashMap, VecDeque};
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use crosstalk_spec::aggregates::series::BucketWidth;
 use crosstalk_spec::events::changed::Changed;
 use crosstalk_spec::events::insight::InsightEvent;
 use crosstalk_spec::events::{BusEvent, Envelope, Subject};
@@ -228,8 +229,9 @@ pub(super) fn watermark(n: u64) -> Envelope {
     Envelope {
         id: EventId::from_ulid(u128::from(n)),
         at: Timestamp::from_micros(n),
-        event: BusEvent::Insight(InsightEvent::WatermarkAdvanced(Watermark(
+        event: BusEvent::Insight(InsightEvent::WatermarkAdvanced(Watermark::floor(
             Timestamp::from_micros(n),
+            BucketWidth::from_micros(NonZeroU64::MIN),
         ))),
     }
 }

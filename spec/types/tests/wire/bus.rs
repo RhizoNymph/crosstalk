@@ -9,6 +9,7 @@
 //! variant, built behind exhaustive matches, so a new event does not ship
 //! without a golden.
 
+use crate::tests::wire::watermark;
 use std::collections::HashSet;
 use std::num::NonZeroU32;
 
@@ -25,7 +26,7 @@ use crate::events::{BusEvent, Envelope, Subject};
 use crate::ids::{ChannelId, EventId};
 use crate::interfaces::l2_transport::{ConsumerGroup, DeadLetter};
 use crate::paging::{Cursor, DeadLetterList, Page, PageSize};
-use crate::support::{NonEmpty, Watermark};
+use crate::support::NonEmpty;
 use crate::tests::events::{every_change, every_subject, sample_events};
 
 const AREA: &str = "bus";
@@ -189,7 +190,7 @@ fn envelope_goldens() {
         AREA,
         "envelope",
         &envelope(BusEvent::Insight(InsightEvent::WatermarkAdvanced(
-            Watermark(ts("2026-10-04T12:30:00.000000Z")),
+            watermark(ts("2026-10-04T12:30:00.000000Z")),
         ))),
     );
     assert_golden(
@@ -234,16 +235,16 @@ fn dead_letters_request_and_response_golden() {
 #[test]
 fn envelopes_and_events_refuse_unknown_fields_and_variants() {
     let at = "2026-10-04T12:34:56.789012Z";
-    let watermark = r#"{"type": "insight", "data": {"type": "watermark_advanced", "data": "2026-10-04T12:30:00.000000Z"}}"#;
+    let advanced = r#"{"type": "insight", "data": {"type": "watermark_advanced", "data": {"at": "2026-10-04T12:30:00.000000Z", "bucket_width": 60000000}}}"#;
     assert_round_trips(&envelope(BusEvent::Insight(
-        InsightEvent::WatermarkAdvanced(Watermark(ts("2026-10-04T12:30:00.000000Z"))),
+        InsightEvent::WatermarkAdvanced(watermark(ts("2026-10-04T12:30:00.000000Z"))),
     )));
     assert_rejected::<Envelope>(
-        &format!(r#"{{"id": "{ULID_A}", "at": "{at}", "event": {watermark}, "node": "a"}}"#),
+        &format!(r#"{{"id": "{ULID_A}", "at": "{at}", "event": {advanced}, "node": "a"}}"#),
         "unknown field `node`",
     );
     assert_rejected::<Envelope>(
-        &format!(r#"{{"id": "{ULID_A}", "event": {watermark}}}"#),
+        &format!(r#"{{"id": "{ULID_A}", "event": {advanced}}}"#),
         "missing field `at`",
     );
     assert_rejected::<BusEvent>(

@@ -18,6 +18,11 @@ use super::support::{
 };
 use crate::analysis::tests::support::fit_ready;
 use crate::model::build::{agent, bucket_width, non_zero, ts, window};
+
+/// A watermark at `micros` over the store's buckets.
+fn wm(micros: u64) -> Watermark {
+    Watermark::new(ts(micros), bucket_width(WIDTH)).unwrap()
+}
 use crate::support::drain;
 use crate::topology::store::ManualFrontier;
 use crosstalk_spec::events::BusEvent;
@@ -275,21 +280,21 @@ async fn dropped_version_is_gone() {
 async fn advance_watermark_exposes_settled() {
     // topology.watermark.exposed-is-settled, monotone and publishes-advance
     let mut world = world();
-    assert_eq!(world.store.watermark().await, Ok(Watermark(ts(0))));
+    assert_eq!(world.store.watermark().await, Ok(wm(0)));
     // ticked 75 - settle 20 = 55, aligned down to 50.
     let advanced = world
         .store
         .advance_watermark(frontier(75, None))
         .await
         .unwrap();
-    assert_eq!(advanced, Some(Watermark(ts(50))));
-    assert_eq!(world.store.watermark().await, Ok(Watermark(ts(50))));
+    assert_eq!(advanced, Some(wm(50)));
+    assert_eq!(world.store.watermark().await, Ok(wm(50)));
     // A pending input holds it back: never lowered.
     assert_eq!(
         world.store.advance_watermark(frontier(200, Some(33))).await,
         Ok(None)
     );
-    assert_eq!(world.store.watermark().await, Ok(Watermark(ts(50))));
+    assert_eq!(world.store.watermark().await, Ok(wm(50)));
     // The same value again does not advance.
     assert_eq!(
         world.store.advance_watermark(frontier(79, None)).await,
@@ -300,16 +305,16 @@ async fn advance_watermark_exposes_settled() {
             .store
             .advance_watermark(frontier(200, Some(SETTLE + 97)))
             .await,
-        Ok(Some(Watermark(ts(110))))
+        Ok(Some(wm(110)))
     );
     let published = drain(&mut world.events);
     assert_eq!(
         published,
         vec![
-            BusEvent::Insight(InsightEvent::WatermarkAdvanced(Watermark(ts(50)))),
-            BusEvent::Changed(Changed::Watermark(Watermark(ts(50)))),
-            BusEvent::Insight(InsightEvent::WatermarkAdvanced(Watermark(ts(110)))),
-            BusEvent::Changed(Changed::Watermark(Watermark(ts(110)))),
+            BusEvent::Insight(InsightEvent::WatermarkAdvanced(wm(50))),
+            BusEvent::Changed(Changed::Watermark(wm(50))),
+            BusEvent::Insight(InsightEvent::WatermarkAdvanced(wm(110))),
+            BusEvent::Changed(Changed::Watermark(wm(110))),
         ]
     );
     // Every read reports the watermark it read first.
@@ -318,7 +323,7 @@ async fn advance_watermark_exposes_settled() {
         .graph(all(), Weighting::Transmissions, &TopologyFilter::default())
         .await
         .unwrap();
-    assert_eq!(read.watermark, Watermark(ts(110)));
+    assert_eq!(read.watermark, wm(110));
 }
 
 #[tokio::test]
@@ -338,7 +343,7 @@ async fn apply_into_final_bucket_is_late() {
             .await,
         Err(EdgeError::LateContribution {
             bucket: window(40, 50).unwrap(),
-            watermark: Watermark(ts(50))
+            watermark: wm(50)
         })
     );
     assert!(world.store.contributions().is_empty());

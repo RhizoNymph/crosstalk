@@ -1,6 +1,7 @@
 //! Series (`QueryApi::series`): the grid and grouping a client sends, and
 //! the series it gets back in every grouping.
 
+use crate::tests::wire::watermark;
 use std::num::NonZeroU64;
 
 use serde_json::{Value, json};
@@ -15,7 +16,6 @@ use crate::aggregates::series::{
 };
 use crate::aggregates::watermark::Watermarked;
 use crate::derived::flow::transmission::{DirectCarrier, Route};
-use crate::support::Watermark;
 
 const MINUTE: u64 = 60_000_000;
 
@@ -107,7 +107,7 @@ fn series_goldens_in_every_grouping() {
             AREA,
             name,
             &Watermarked {
-                watermark: Watermark(ts("2026-10-04T12:58:00.000000Z")),
+                watermark: watermark(ts("2026-10-04T12:58:00.000000Z")),
                 value: series(groups),
             },
         );

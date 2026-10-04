@@ -1,7 +1,7 @@
 //! `GET /live`: where a subscription resumes, and the exact bytes of each
 //! SSE event.
 
-use super::super::{ULID_A, id, ts};
+use super::super::{ULID_A, id, ts, watermark};
 use crate::ids::AlertId;
 use crate::interfaces::l8_surface::http::sse::{
     CURSOR_PARAM, EVENT_STREAM, HEADERS, LAST_EVENT_ID, end_frame, event_frame, resume,
@@ -9,7 +9,6 @@ use crate::interfaces::l8_surface::http::sse::{
 use crate::interfaces::l8_surface::live::{
     FeedEpoch, FeedWindow, LiveCursor, LiveEnd, LiveItem, Resume, ResumePlan, ResyncReason, UiEvent,
 };
-use crate::support::Watermark;
 
 fn cursor(seq: u64) -> LiveCursor {
     LiveCursor {
@@ -76,7 +75,7 @@ fn an_item_is_one_event_of_three_fields() {
     let watermark = LiveItem::Event {
         cursor: cursor(3),
         event: UiEvent::Watermark {
-            at: Watermark(ts("2026-10-04T12:30:00.000000Z")),
+            watermark: watermark(ts("2026-10-04T12:30:00.000000Z")),
         },
     };
     let frame = event_frame(&watermark).unwrap_or_else(|e| panic!("{e}"));

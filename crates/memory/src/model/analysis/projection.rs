@@ -13,7 +13,6 @@ use crosstalk_spec::aggregates::projection::{
     ProjectionSpec, ProjectionStatusKind,
 };
 use crosstalk_spec::aggregates::topic::TopicModelVersion;
-use crosstalk_spec::aggregates::watermark::Watermark;
 use crosstalk_spec::ids::ProjectionId;
 use crosstalk_spec::interfaces::l6_analysis::{ProjectionStore, ProjectionStoreError};
 use crosstalk_spec::paging::{PageRequest, PageSize, ProjectionList};
@@ -21,7 +20,7 @@ use crosstalk_spec::support::Finite;
 
 use super::search::harness_model;
 use crate::analysis::projection::{InMemoryProjectionStore, ProjectionConfig};
-use crate::model::build::{agent, operator, projection, transmission, ts, window};
+use crate::model::build::{agent, operator, projection, transmission, ts, watermark, window};
 use crate::model::{Divergence, HarnessConfig, ModelMismatch, holds, run, same};
 use crate::support::Outbox;
 
@@ -85,12 +84,12 @@ fn spec() -> Option<ProjectionSpec> {
 }
 
 /// A frame for `id` from `matching` admitted transmissions, sampled to the
-/// limit, read at `watermark`.
-fn frame(id: ProjectionId, matching: u64, watermark: u64) -> Option<ProjectionFrame> {
+/// limit, read under the watermark at `read_at`.
+fn frame(id: ProjectionId, matching: u64, read_at: u64) -> Option<ProjectionFrame> {
     let header = FrameHeader {
         projection: id,
         topic_version: TopicModelVersion(0),
-        watermark: Watermark(ts(watermark)),
+        watermark: watermark(read_at),
         limit: ProjectionLimit::new(LIMIT).ok()?,
         matching,
     };

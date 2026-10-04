@@ -1,6 +1,7 @@
 //! The channel-centred graph (`QueryApi::channel_topology`) and a channel's
 //! resources with who used them (`QueryApi::channel_resources`).
 
+use crate::tests::wire::watermark;
 use serde_json::{Value, json};
 
 use super::super::harness::{assert_golden, assert_rejected};
@@ -20,7 +21,6 @@ use crate::derived::flow::resource::{Host, Locator, Resource};
 use crate::derived::flow::transmission::Route;
 use crate::ids::ResourceId;
 use crate::paging::{Page, PageSize};
-use crate::support::Watermark;
 
 fn every_access_kind() -> Vec<AccessKind> {
     fn declared(kind: AccessKind) -> AccessKind {
@@ -93,7 +93,7 @@ fn channel_topology_goldens() {
         AREA,
         "bipartite_graph",
         &Watermarked {
-            watermark: Watermark(ts("2026-10-04T12:58:00.000000Z")),
+            watermark: watermark(ts("2026-10-04T12:58:00.000000Z")),
             value: graph(),
         },
     );
@@ -221,7 +221,7 @@ fn channel_resources_golden() {
         AREA,
         "resource_use_page",
         &Watermarked {
-            watermark: Watermark(ts("2026-10-04T12:58:00.000000Z")),
+            watermark: watermark(ts("2026-10-04T12:58:00.000000Z")),
             value: page,
         },
     );

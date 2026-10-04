@@ -2,6 +2,7 @@
 //! (`ChannelRow`, watermarked), `channel_names` (`ChannelName` by id) and
 //! `promotion_preview` (`PromotionPreview`).
 
+use crate::tests::wire::watermark as minute_watermark;
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
@@ -157,7 +158,7 @@ fn row_never_active() -> ChannelRow {
 }
 
 fn watermark() -> Watermark {
-    Watermark(ts("2026-10-04T12:00:00.000000Z"))
+    minute_watermark(ts("2026-10-04T12:00:00.000000Z"))
 }
 
 #[test]

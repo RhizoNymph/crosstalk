@@ -5,7 +5,10 @@
     "type": "insight",
     "data": {
       "type": "watermark_advanced",
-      "data": "2026-10-04T11:59:00.000000Z"
+      "data": {
+        "at": "2026-10-04T11:59:00.000000Z",
+        "bucket_width": 60000000
+      }
     }
   }
 }

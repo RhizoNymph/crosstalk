@@ -1,0 +1,25 @@
+[invariant]
+id = "topology.watermark.on-bucket-boundary"
+statement = "Every Watermark's time is a boundary of the bucket width it carries: Watermark::new refuses any other time, floor, epoch and settled build only boundaries, and a watermark decodes, from JSON or from a projection frame's header, only through Watermark::new."
+kind = "representation"
+requires = ["type", "unit"]
+rationale = """
+A bucket is final exactly when its end is at or before the watermark, so
+a client compares watermarks with bucket edges (the time brush's final
+buckets, a followed view's provisional tail). A watermark inside a bucket
+would mark part of a bucket final. A time alone cannot be checked, since
+the boundary depends on the width, so the watermark carries its width on
+the wire and in the frame, and the check runs wherever one is built.
+"""
+
+[evidence]
+type = "crosstalk_spec::support::Watermark::new"
+unit = [
+    "crosstalk_spec::tests::watermark::a_watermark_is_only_ever_on_a_boundary_of_its_width",
+    "crosstalk_spec::tests::wire::support::a_watermark_off_its_bucket_boundary_does_not_decode",
+    "crosstalk_spec::tests::projection_frame::decode_rejects_a_watermark_off_its_bucket_boundary",
+]
+
+[evidence-review]
+type = { agent = "true", human = "false" }
+unit = { agent = "true", human = "false" }

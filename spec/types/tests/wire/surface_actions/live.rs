@@ -3,6 +3,7 @@
 //! golden of every `UiEvent`, one per `LiveItem` variant, and the cursor,
 //! resync reasons, stream ends and resume points.
 
+use crate::tests::wire::watermark;
 use serde_json::Value;
 
 use super::super::harness::{assert_golden, assert_rejected, assert_round_trips};
@@ -12,7 +13,6 @@ use crate::ids::{AgentId, AlertId, AlertRuleId, ChannelId, ProjectionId, Transmi
 use crate::interfaces::l8_surface::live::{
     FeedEpoch, LiveCursor, LiveEnd, LiveItem, Resume, ResyncReason, UiEvent,
 };
-use crate::support::Watermark;
 
 const AREA: &str = "surface_actions/live";
 
@@ -54,7 +54,7 @@ fn every_event() -> Vec<UiEvent> {
             id: id(TransmissionId::from_ulid_text, ULID_B),
         },
         UiEvent::Watermark {
-            at: Watermark(ts("2026-10-04T12:30:00.000000Z")),
+            watermark: watermark(ts("2026-10-04T12:30:00.000000Z")),
         },
         UiEvent::TopicVersionReady {
             version: TopicModelVersion(4),

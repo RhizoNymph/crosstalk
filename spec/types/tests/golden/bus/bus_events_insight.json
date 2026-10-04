@@ -54,7 +54,10 @@
     "type": "insight",
     "data": {
       "type": "watermark_advanced",
-      "data": "1970-01-01T00:00:00.000009Z"
+      "data": {
+        "at": "1970-01-01T00:00:00.000009Z",
+        "bucket_width": 1
+      }
     }
   },
   {

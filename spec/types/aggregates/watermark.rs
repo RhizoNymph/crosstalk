@@ -66,7 +66,7 @@ pub struct PipelineFrontier {
 
 impl Watermark {
     /// The watermark a frontier settles, by the definition in the module
-    /// docs: always a bucket boundary.
+    /// docs: always a boundary of `width`.
     pub fn settled(
         frontier: PipelineFrontier,
         timing: CorrelationTiming,
@@ -76,19 +76,13 @@ impl Watermark {
         let earliest = frontier
             .oldest_pending
             .map_or(closed, |pending| pending.min(closed));
-        let micros = earliest.as_micros();
-        let aligned = micros - micros % width.as_micros();
-        Self(Timestamp::from_micros(aligned))
-    }
-
-    pub fn at(self) -> Timestamp {
-        self.0
+        Self::floor(earliest, width)
     }
 
     /// Whether every instant of `window` is before the watermark, so the
     /// buckets it covers are final.
     pub fn finalizes(self, window: TimeWindow) -> bool {
-        window.end() <= self.0
+        window.end() <= self.at()
     }
 
     /// The exposed watermark after recomputing it as `settled`: `Some` with

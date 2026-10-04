@@ -3,9 +3,10 @@
 //! through JSON, whose decoding runs those constructors again.
 
 use std::fmt::Debug;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 
 use crosstalk_spec::aggregates::alert::{AlertRule, BuiltinRule, RuleStatus, SuppressReason};
+use crosstalk_spec::aggregates::series::BucketWidth;
 use crosstalk_spec::aggregates::topic::TopicModelVersion;
 use crosstalk_spec::aggregates::topic_history::TopicVersionStatusKind;
 use crosstalk_spec::derived::flow::access::AccessKind;
@@ -635,7 +636,10 @@ fn envelopes_wrap_every_built_event() {
             Subject::TopicVersionReady,
         ),
         (
-            event::watermark_advanced(Watermark(secs(9))),
+            event::watermark_advanced(Watermark::floor(
+                secs(9),
+                BucketWidth::from_micros(NonZeroU64::MIN),
+            )),
             Subject::WatermarkAdvanced,
         ),
         (event::alert_opened(alert.clone()), Subject::AlertOpened),

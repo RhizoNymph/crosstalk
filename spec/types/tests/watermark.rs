@@ -6,6 +6,7 @@ use crate::aggregates::watermark::{PipelineFrontier, Watermark, Watermarked};
 use crate::derived::flow::timing::{CorrelationTiming, InvalidTiming};
 use crate::events::Subject;
 use crate::events::insight::InsightEvent;
+use crate::support::OffBoundary;
 use crate::support::{TimeWindow, Timestamp};
 use crate::tests::fixtures::at;
 
@@ -21,6 +22,11 @@ fn timing() -> CorrelationTiming {
 /// 50-microsecond buckets.
 fn width() -> BucketWidth {
     BucketWidth::from_micros(NonZeroU64::new(50).expect("non-zero"))
+}
+
+/// A watermark at `micros` over [`width`], a boundary of it.
+fn wm(micros: u64) -> Watermark {
+    Watermark::new(at(micros), width()).expect("a 50 µs boundary")
 }
 
 fn frontier(ticked_through: u64, oldest_pending: Option<u64>) -> PipelineFrontier {
@@ -84,24 +90,24 @@ fn timing_saturates_at_the_largest_timestamp() {
 #[test]
 fn caught_up_watermark_is_settle_after_behind_the_tick() {
     // 1000 − 300 = 700, a bucket boundary.
-    assert_eq!(settled(1_000, None), Watermark(at(700)));
+    assert_eq!(settled(1_000, None), wm(700));
     // 1020 − 300 = 720, rounded down to 700.
-    assert_eq!(settled(1_020, None), Watermark(at(700)));
-    assert_eq!(settled(1_050, None), Watermark(at(750)));
+    assert_eq!(settled(1_020, None), wm(700));
+    assert_eq!(settled(1_050, None), wm(750));
 }
 
 #[test]
 fn pending_input_holds_the_watermark_back() {
-    assert_eq!(settled(1_000, Some(650)), Watermark(at(650)));
-    assert_eq!(settled(1_000, Some(640)), Watermark(at(600)));
+    assert_eq!(settled(1_000, Some(650)), wm(650));
+    assert_eq!(settled(1_000, Some(640)), wm(600));
     // Pending input later than the correlator's bound does not matter.
-    assert_eq!(settled(1_000, Some(900)), Watermark(at(700)));
+    assert_eq!(settled(1_000, Some(900)), wm(700));
 }
 
 #[test]
 fn watermark_before_settle_after_is_the_epoch() {
-    assert_eq!(settled(250, None), Watermark(at(0)));
-    assert_eq!(settled(0, Some(0)), Watermark(at(0)));
+    assert_eq!(settled(250, None), wm(0));
+    assert_eq!(settled(0, Some(0)), wm(0));
 }
 
 #[test]
@@ -128,11 +134,38 @@ fn settled_watermark_never_falls_as_the_frontier_moves_on() {
     }
 }
 
+// ── a checked boundary ──────────────────────────────────────────────────────
+
+/// `canonical.watermark.on-bucket-boundary`: a watermark is built only on a
+/// boundary of the width it carries.
+#[test]
+fn a_watermark_is_only_ever_on_a_boundary_of_its_width() {
+    assert_eq!(wm(700).at(), at(700));
+    assert_eq!(wm(700).bucket_width(), width());
+    for off in [1, 49, 701, 749] {
+        assert_eq!(
+            Watermark::new(at(off), width()),
+            Err(OffBoundary {
+                at: at(off),
+                bucket_width: width()
+            })
+        );
+    }
+    for micros in (0..2_000).step_by(3) {
+        let floor = Watermark::floor(at(micros), width());
+        assert!(width().is_boundary(floor.at()));
+        assert!(floor.at() <= at(micros));
+        assert!(at(micros).as_micros() - floor.at().as_micros() < 50);
+        assert_eq!(Watermark::new(floor.at(), width()), Ok(floor));
+    }
+    assert_eq!(Watermark::epoch(width()), wm(0));
+}
+
 // ── finalizes and advance ───────────────────────────────────────────────────
 
 #[test]
 fn watermark_finalizes_buckets_ending_at_or_before_it() {
-    let watermark = Watermark(at(700));
+    let watermark = wm(700);
     assert!(watermark.finalizes(window(650, 700)));
     assert!(watermark.finalizes(window(0, 50)));
     assert!(!watermark.finalizes(window(700, 750)));
@@ -141,19 +174,16 @@ fn watermark_finalizes_buckets_ending_at_or_before_it() {
 
 #[test]
 fn advance_only_moves_forward() {
-    let exposed = Watermark(at(700));
-    assert_eq!(
-        exposed.advance(Watermark(at(750))),
-        Some(Watermark(at(750)))
-    );
-    assert_eq!(exposed.advance(Watermark(at(700))), None);
-    assert_eq!(exposed.advance(Watermark(at(650))), None);
+    let exposed = wm(700);
+    assert_eq!(exposed.advance(wm(750)), Some(wm(750)));
+    assert_eq!(exposed.advance(wm(700)), None);
+    assert_eq!(exposed.advance(wm(650)), None);
 }
 
 #[test]
 fn watermarked_carries_its_value() {
     let response = Watermarked {
-        watermark: Watermark(at(700)),
+        watermark: wm(700),
         value: 3_u32,
     };
     assert_eq!(response.value, 3);
@@ -162,6 +192,6 @@ fn watermarked_carries_its_value() {
 
 #[test]
 fn watermark_advanced_has_its_own_subject() {
-    let event = InsightEvent::WatermarkAdvanced(Watermark(at(700)));
+    let event = InsightEvent::WatermarkAdvanced(wm(700));
     assert_eq!(event.subject(), Subject::WatermarkAdvanced);
 }

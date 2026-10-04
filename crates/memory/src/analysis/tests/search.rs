@@ -8,7 +8,6 @@ use crosstalk_spec::aggregates::projection::{
     FitFailure, ProjectionLimit, ProjectionParams, ProjectionSpec,
 };
 use crosstalk_spec::aggregates::topic::{EmbeddingModel, TopicModelVersion};
-use crosstalk_spec::aggregates::watermark::Watermark;
 use crosstalk_spec::derived::flow::transmission::{DelegationDirection, Route};
 use crosstalk_spec::derived::flow::verdict::{Observed, Verdict, VerdictRevision};
 use crosstalk_spec::interfaces::l6_analysis::corpus::{IndexedTransmission, SearchCorpus};
@@ -26,7 +25,8 @@ use crate::analysis::search::{
     FixedWatermark, InMemoryProjectionSource, InMemorySearchIndex, sample_key, text_score,
 };
 use crate::model::build::{
-    agent, catalog, channel, non_zero, test_model, topic_id, transmission, ts, unit, window,
+    agent, catalog, channel, non_zero, test_model, topic_id, transmission, ts, unit, watermark,
+    window,
 };
 use crate::support::Outbox;
 
@@ -717,12 +717,9 @@ fn spec(
 
 fn source(
     world: &World,
-    watermark: u64,
+    read_at: u64,
 ) -> InMemoryProjectionSource<StaticDirectory, FixedWatermark> {
-    InMemoryProjectionSource::new(
-        world.index.clone(),
-        FixedWatermark(Watermark(ts(watermark))),
-    )
+    InMemoryProjectionSource::new(world.index.clone(), FixedWatermark(watermark(read_at)))
 }
 
 #[tokio::test]
@@ -756,7 +753,7 @@ async fn prop_sample_is_bottom_k_by_seeded_key() {
         .await
         .unwrap();
     assert_eq!(sample.matching, 20);
-    assert_eq!(sample.watermark, Watermark(ts(5)));
+    assert_eq!(sample.watermark, watermark(5));
     let mut expected: Vec<_> = (1..=20).map(transmission).collect();
     expected.sort_by_key(|id| (sample_key(seed, *id), *id));
     expected.truncate(5);

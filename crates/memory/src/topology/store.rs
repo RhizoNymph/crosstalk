@@ -115,7 +115,7 @@ impl<V: TopologyEnv> InMemoryEdgeStore<V> {
                 active: TopicModelVersion(0),
                 activated: BTreeSet::from([TopicModelVersion(0)]),
                 dropped: BTreeSet::new(),
-                watermark: Watermark(Timestamp::from_micros(0)),
+                watermark: Watermark::epoch(config.bucket_width),
                 verdicts: BTreeMap::new(),
                 accesses: BTreeMap::new(),
                 cursors: CursorBook::default(),

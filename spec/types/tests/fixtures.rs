@@ -1,8 +1,10 @@
 //! Constructors for test values.
 
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 
 use crate::aggregates::node::{AgentNode, CanonicalStateKind, GraphNode};
+use crate::aggregates::series::BucketWidth;
+use crate::aggregates::watermark::Watermark;
 use crate::derived::flow::access::{Access, AccessOp, Extraction};
 use crate::derived::provenance::matching::{Carrier, ContentMatch, MatchKind};
 use crate::derived::provenance::span::SpanLocation;
@@ -43,6 +45,12 @@ pub fn transmission(n: u128) -> TransmissionId {
 
 pub fn at(micros: u64) -> Timestamp {
     Timestamp::from_micros(micros)
+}
+
+/// A watermark at `at` over one-microsecond buckets, so any time is a
+/// boundary: for tests about what a watermark finalizes, not its width.
+pub fn watermark(at: Timestamp) -> Watermark {
+    Watermark::floor(at, BucketWidth::from_micros(NonZeroU64::MIN))
 }
 
 pub fn bytes(n: u32) -> NonZeroU32 {

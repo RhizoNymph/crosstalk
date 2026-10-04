@@ -6,6 +6,7 @@
 //! the coder (`c`) is its sub-agent; the orchestrator (`d`) is its parent;
 //! an operator vetoed merging the planner with `b`.
 
+use crate::tests::wire::watermark;
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
@@ -26,7 +27,7 @@ use crate::observed::agent::{
 };
 use crate::observed::client::{HarnessClaim, HarnessFamily, UpstreamId};
 use crate::paging::{AgentList, Cursor, Page, PageSize};
-use crate::support::{NonEmpty, Watermark};
+use crate::support::NonEmpty;
 
 const AREA: &str = "agents";
 
@@ -220,7 +221,7 @@ fn agent_rows_golden() {
         AREA,
         "agent_rows_page",
         &Watermarked {
-            watermark: Watermark(ts("2026-10-04T12:58:00.000000Z")),
+            watermark: watermark(ts("2026-10-04T12:58:00.000000Z")),
             value: page,
         },
     );
@@ -248,7 +249,7 @@ fn agent_detail_goldens() {
             AREA,
             name(lookup),
             &Some(Watermarked {
-                watermark: Watermark(ts("2026-10-04T12:58:00.000000Z")),
+                watermark: watermark(ts("2026-10-04T12:58:00.000000Z")),
                 value: detail,
             }),
         );
@@ -298,7 +299,7 @@ fn agent_traffic_golden() {
         ),
     ]);
     let watermarked = Watermarked {
-        watermark: Watermark(ts("2026-10-04T12:58:00.000000Z")),
+        watermark: watermark(ts("2026-10-04T12:58:00.000000Z")),
         value: map,
     };
     assert_golden(AREA, "agent_traffic", &watermarked);

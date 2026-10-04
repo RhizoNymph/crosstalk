@@ -4,6 +4,7 @@
 //! one golden of every outcome, rejection, config change and subject.
 //! A record keeps a `CallerSnapshot` of its caller, never a `Caller`.
 
+use crate::tests::wire::watermark;
 use std::num::NonZeroU16;
 
 use serde_json::Value;
@@ -38,7 +39,7 @@ use crate::interfaces::l8_surface::{
 };
 use crate::observed::agent::{IdentityEvidence, IdentityScope};
 use crate::paging::{AuditList, Cursor, Page, PageSize};
-use crate::support::{Blake3, NonEmpty, TimeWindow, Watermark};
+use crate::support::{Blake3, NonEmpty, TimeWindow};
 
 const AREA: &str = "surface_actions/audit";
 
@@ -199,7 +200,7 @@ fn export_id() -> ExportId {
 }
 
 fn export_header() -> ExportHeader {
-    let watermark = Watermark(ts("2026-10-03T23:50:00.000000Z"));
+    let watermark = watermark(ts("2026-10-03T23:50:00.000000Z"));
     ExportHeader::new(ExportHeaderParts {
         id: export_id(),
         request: export_request(),

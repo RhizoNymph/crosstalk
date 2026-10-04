@@ -11,8 +11,7 @@ use crate::interfaces::l8_surface::live::{
     FeedEpoch, FeedWindow, FloorAboveHead, InvalidLiveConfig, LiveConfig, LiveCursor, LiveItem,
     Resume, ResumePlan, ResyncReason, UiEvent,
 };
-use crate::support::Watermark;
-use crate::tests::fixtures::{agent, at, channel, transmission};
+use crate::tests::fixtures::{agent, at, channel, transmission, watermark as fixture_watermark};
 use crate::tests::operators::caller;
 
 /// One notification of every variant, with the event it becomes.
@@ -21,7 +20,7 @@ fn every_change() -> Vec<(Changed, UiEvent)> {
     let rule = AlertRuleId::from_ulid(2);
     let version = TopicModelVersion(3);
     let projection = ProjectionId::from_ulid(4);
-    let watermark = Watermark(at(60));
+    let watermark = fixture_watermark(at(60));
     vec![
         (Changed::Alert(alert), UiEvent::AlertChanged { id: alert }),
         (
@@ -41,7 +40,7 @@ fn every_change() -> Vec<(Changed, UiEvent)> {
         ),
         (
             Changed::Watermark(watermark),
-            UiEvent::Watermark { at: watermark },
+            UiEvent::Watermark { watermark },
         ),
         (
             Changed::TopicVersion(version),

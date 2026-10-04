@@ -2,6 +2,7 @@
 //! totals (`overview`), the edge-table key `EdgeUpdated` carries, and the
 //! drill-down behind an edge (`edge_transmissions`).
 
+use crate::tests::wire::watermark;
 use serde_json::{Value, json};
 
 use super::super::harness::{assert_golden, assert_rejected};
@@ -19,7 +20,7 @@ use crate::aggregates::watermark::Watermarked;
 use crate::derived::flow::transmission::Route;
 use crate::ids::TransmissionId;
 use crate::paging::{Cursor, EdgeTransmissionList, Page, PageSize};
-use crate::support::{NonEmpty, TimeWindow, Watermark};
+use crate::support::{NonEmpty, TimeWindow};
 
 fn parts() -> TopologyGraphParts {
     TopologyGraphParts {
@@ -43,7 +44,7 @@ fn topology_graph_goldens() {
         AREA,
         "topology_graph",
         &Watermarked {
-            watermark: Watermark(ts("2026-10-04T12:58:00.000000Z")),
+            watermark: watermark(ts("2026-10-04T12:58:00.000000Z")),
             value: graph(),
         },
     );
@@ -148,7 +149,7 @@ fn edge_transmission_page_goldens() {
         AREA,
         "edge_transmission_page",
         &Watermarked {
-            watermark: Watermark(ts("2026-10-04T12:58:00.000000Z")),
+            watermark: watermark(ts("2026-10-04T12:58:00.000000Z")),
             value: more,
         },
     );

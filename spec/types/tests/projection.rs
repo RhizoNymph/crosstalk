@@ -10,8 +10,8 @@ use crate::aggregates::projection::{
 };
 use crate::aggregates::topic::{EmbeddingModel, TopicModelVersion};
 use crate::ids::{OperatorId, ProjectionId, TopicId};
-use crate::support::{Finite, TimeWindow, Watermark};
-use crate::tests::fixtures::{agent, at, transmission};
+use crate::support::{Finite, TimeWindow};
+use crate::tests::fixtures::{agent, at, transmission, watermark};
 
 const VERSION: TopicModelVersion = TopicModelVersion(3);
 
@@ -65,7 +65,7 @@ fn fitted(matching: u64, points: u32) -> Fitted {
     Fitted {
         started_at: at(20),
         fitted_at: at(30),
-        watermark: Watermark(at(15)),
+        watermark: watermark(at(15)),
         matching,
         points,
     }
@@ -92,7 +92,7 @@ fn header(sample: u32, matching: u64) -> FrameHeader {
     FrameHeader {
         projection: id(),
         topic_version: VERSION,
-        watermark: Watermark(at(15)),
+        watermark: watermark(at(15)),
         limit: limit(sample),
         matching,
     }
@@ -231,7 +231,7 @@ fn info_rejects_times_out_of_order() {
 #[test]
 fn info_rejects_watermark_after_start() {
     let late = Fitted {
-        watermark: Watermark(at(21)),
+        watermark: watermark(at(21)),
         ..fitted(5, 5)
     };
     assert_eq!(
@@ -390,7 +390,7 @@ fn projection_joins_a_ready_job_and_its_frame() {
         Projection::new(ready(2, 5, 2), frame(2, 5, &points)).expect("frame matches job");
     assert!(projection.is_sampled());
     assert_eq!(projection.topic_version(), VERSION);
-    assert_eq!(projection.watermark(), Watermark(at(15)));
+    assert_eq!(projection.watermark(), watermark(at(15)));
     assert_eq!(projection.frame().points().collect::<Vec<_>>(), points);
     assert_eq!(
         projection.slot(&points[0]),
@@ -428,7 +428,7 @@ fn projection_rejects_a_frame_from_elsewhere() {
         Err(ProjectionMismatch::TopicVersion)
     );
     assert_eq!(
-        mismatched(|h| h.watermark = Watermark(at(14))),
+        mismatched(|h| h.watermark = watermark(at(14))),
         Err(ProjectionMismatch::Watermark)
     );
     assert_eq!(

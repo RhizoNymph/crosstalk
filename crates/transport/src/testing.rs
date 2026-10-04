@@ -1,9 +1,10 @@
 //! Fixtures shared by the unit, property and simulation tests: envelopes,
 //! policies, configs, and proptest strategies.
 
-use std::num::{NonZeroU32, NonZeroUsize};
+use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::time::Duration;
 
+use crosstalk_spec::aggregates::series::BucketWidth;
 use crosstalk_spec::aggregates::topic::TopicModelVersion;
 use crosstalk_spec::events::changed::Changed;
 use crosstalk_spec::events::ingest::IngestEvent;
@@ -74,8 +75,9 @@ pub(crate) fn watermark(n: u128) -> Envelope {
     Envelope {
         id: event_id(n),
         at: Timestamp::from_micros(EPOCH_2026 + n as u64),
-        event: BusEvent::Insight(InsightEvent::WatermarkAdvanced(Watermark(
+        event: BusEvent::Insight(InsightEvent::WatermarkAdvanced(Watermark::floor(
             Timestamp::from_micros(EPOCH_2026 + n as u64),
+            BucketWidth::from_micros(NonZeroU64::MIN),
         ))),
     }
 }
@@ -151,7 +153,10 @@ fn arb_changed() -> impl Strategy<Value = Changed> {
         any::<u128>().prop_map(|n| Changed::Alert(AlertId::from_ulid(n))),
         any::<u128>().prop_map(|n| Changed::Channel(ChannelId::from_ulid(n))),
         any::<u128>().prop_map(|n| Changed::Agent(AgentId::from_ulid(n))),
-        arb_timestamp().prop_map(|at| Changed::Watermark(Watermark(at))),
+        arb_timestamp().prop_map(|at| Changed::Watermark(Watermark::floor(
+            at,
+            BucketWidth::from_micros(NonZeroU64::MIN)
+        ))),
         any::<u32>().prop_map(|v| Changed::TopicVersion(TopicModelVersion(v))),
     ]
 }
@@ -161,8 +166,9 @@ fn arb_changed() -> impl Strategy<Value = Changed> {
 pub(crate) fn arb_event() -> impl Strategy<Value = BusEvent> {
     prop_oneof![
         arb_changed().prop_map(BusEvent::Changed),
-        arb_timestamp()
-            .prop_map(|at| BusEvent::Insight(InsightEvent::WatermarkAdvanced(Watermark(at)))),
+        arb_timestamp().prop_map(|at| BusEvent::Insight(InsightEvent::WatermarkAdvanced(
+            Watermark::floor(at, BucketWidth::from_micros(NonZeroU64::MIN))
+        ))),
         (any::<u32>(), any::<u64>()).prop_map(|(v, n)| BusEvent::Insight(
             InsightEvent::TopicVersionReady {
                 version: TopicModelVersion(v),

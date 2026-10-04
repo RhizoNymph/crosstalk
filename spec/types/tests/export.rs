@@ -35,8 +35,8 @@ use crate::interfaces::l8_surface::export::{
 };
 use crate::interfaces::l8_surface::summary::{TopicUnder, TransmissionSummary};
 use crate::interfaces::l8_surface::{ConflictKind, InputError, Permission, QueryError};
-use crate::support::{Finite, TimeWindow, Watermark};
-use crate::tests::fixtures::{agent, at, transmission};
+use crate::support::{Finite, TimeWindow};
+use crate::tests::fixtures::{agent, at, transmission, watermark};
 use crate::tests::operators::caller;
 use crate::tests::verdicts::{confirmed, every_state};
 
@@ -90,7 +90,7 @@ pub(super) fn parts(request: ExportRequest, basis: ExportBasis, rows: u64) -> Ex
         request,
         by: operator(),
         started_at: at(2_000),
-        watermark: Watermark(at(1_000)),
+        watermark: watermark(at(1_000)),
         basis,
         embedding_model: model(),
         gateway: GatewayVersion::new("0.4.1").expect("non-blank"),
@@ -141,7 +141,7 @@ fn fitted(points: u32) -> Fitted {
     Fitted {
         started_at: at(600),
         fitted_at: at(700),
-        watermark: Watermark(at(500)),
+        watermark: watermark(at(500)),
         matching: u64::from(points),
         points,
     }
@@ -187,7 +187,7 @@ pub(super) fn projection() -> Projection {
         FrameHeader {
             projection: projection_id(),
             topic_version: V,
-            watermark: Watermark(at(500)),
+            watermark: watermark(at(500)),
             limit: spec().params().limit(),
             matching: u64::from(count),
         },
@@ -296,7 +296,7 @@ fn required_permission_is_content_for_content_or_a_projection() {
 
 #[test]
 fn settled_window_cuts_at_the_watermark() {
-    let w = Watermark(at(1_000));
+    let w = watermark(at(1_000));
     assert_eq!(settled_window(window(0, 500), w), Some(window(0, 500)));
     assert_eq!(settled_window(window(0, 1_000), w), Some(window(0, 1_000)));
     assert_eq!(
@@ -327,7 +327,7 @@ fn header_accepts_every_dataset_with_its_basis() {
             .expect("matching basis");
         assert_eq!(*header.basis(), basis, "{kind:?}");
         assert_eq!(header.rows(), rows);
-        assert_eq!(header.watermark(), Watermark(at(1_000)));
+        assert_eq!(header.watermark(), watermark(at(1_000)));
         assert_eq!(header.embedding_model(), &model());
         assert_eq!(header.gateway().as_str(), "0.4.1");
         assert_eq!(header.by(), operator());

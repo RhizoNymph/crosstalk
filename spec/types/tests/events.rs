@@ -36,11 +36,10 @@ use crate::observed::exchange::{
 };
 use crate::support::NonEmpty;
 use crate::support::TimeWindow;
-use crate::support::Watermark;
 
 use crate::tests::fixtures::{
     access, agent, at, channel, content_match, exchange, message, read_access, resource, span,
-    transmission, write_access,
+    transmission, watermark, write_access,
 };
 
 fn promotion() -> Promotion {
@@ -239,7 +238,7 @@ pub(crate) fn sample_events() -> Vec<BusEvent> {
         BusEvent::Insight(InsightEvent::TopicVersionDropped {
             version: TopicModelVersion(0),
         }),
-        BusEvent::Insight(InsightEvent::WatermarkAdvanced(Watermark(at(9)))),
+        BusEvent::Insight(InsightEvent::WatermarkAdvanced(watermark(at(9)))),
         BusEvent::Insight(InsightEvent::EdgeUpdated(
             EdgeKey::new(agent(1), agent(2), Route::Unobserved, slot, bucket)
                 .expect("different agents"),
@@ -408,7 +407,7 @@ pub(crate) fn every_change() -> Vec<Changed> {
         Changed::Agent(agent(1)),
         Changed::Rule(AlertRuleId::from_ulid(2)),
         Changed::Verdict(transmission(1)),
-        Changed::Watermark(Watermark(at(60))),
+        Changed::Watermark(watermark(at(60))),
         Changed::TopicVersion(TopicModelVersion(3)),
         Changed::Projection(ProjectionId::from_ulid(4)),
     ]

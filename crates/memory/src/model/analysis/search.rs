@@ -18,7 +18,6 @@ use crosstalk_spec::aggregates::edge::RouteKind;
 use crosstalk_spec::aggregates::filter::{FalseDetections, TopicVersionSelector, TopologyFilter};
 use crosstalk_spec::aggregates::projection::{ProjectionLimit, ProjectionParams, ProjectionSpec};
 use crosstalk_spec::aggregates::topic::{EmbeddingModel, Topic, TopicModelVersion};
-use crosstalk_spec::aggregates::watermark::Watermark;
 use crosstalk_spec::derived::flow::transmission::{DelegationDirection, Route};
 use crosstalk_spec::derived::flow::verdict::{Verdict, VerdictRevision};
 use crosstalk_spec::ids::{TopicId, TransmissionId};
@@ -38,7 +37,8 @@ use crate::analysis::aliases::StaticDirectory;
 use crate::analysis::catalog::{CatalogConfig, InMemoryTopicCatalog, RetentionPolicy};
 use crate::analysis::search::{InMemoryProjectionSource, InMemorySearchIndex, ManualWatermark};
 use crate::model::build::{
-    agent, channel, non_zero, raw, similarity, test_model, topic, transmission, ts, unit, window,
+    agent, channel, non_zero, raw, similarity, test_model, topic, transmission, ts, unit,
+    watermark, window,
 };
 use crate::model::{Divergence, HarnessConfig, ModelMismatch, holds, run, same};
 use crate::support::Outbox;
@@ -64,7 +64,7 @@ impl SearchWorld {
     pub fn new() -> Self {
         Self {
             directory: StaticDirectory::new(),
-            watermark: ManualWatermark::new(Watermark(ts(0))),
+            watermark: ManualWatermark::new(watermark(0)),
         }
     }
 }
@@ -636,7 +636,7 @@ where
                         same(step, "assign", &theirs, &ours)?;
                     }
                     SearchOp::Watermark { at } => {
-                        world.watermark.set(Watermark(ts(*at)));
+                        world.watermark.set(watermark(*at));
                     }
                     SearchOp::Query {
                         mode,

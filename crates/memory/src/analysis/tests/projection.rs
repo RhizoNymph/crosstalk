@@ -11,7 +11,6 @@ use crosstalk_spec::aggregates::projection::{
     ProjectionStatus, ProjectionStatusKind,
 };
 use crosstalk_spec::aggregates::topic::TopicModelVersion;
-use crosstalk_spec::aggregates::watermark::Watermark;
 use crosstalk_spec::events::BusEvent;
 use crosstalk_spec::events::changed::Changed;
 use crosstalk_spec::ids::ProjectionId;
@@ -23,7 +22,7 @@ use crosstalk_spec::support::Finite;
 
 use super::support::{at, model};
 use crate::analysis::projection::{InMemoryProjectionStore, ProjectionConfig};
-use crate::model::build::{agent, operator, projection, transmission, window};
+use crate::model::build::{agent, operator, projection, transmission, watermark, window};
 use crate::support::{Outbox, drain};
 
 const LEASE: u64 = 100;
@@ -60,7 +59,7 @@ fn frame(id: ProjectionId, points: u64, matching: u64, w: u64) -> ProjectionFram
     let header = FrameHeader {
         projection: id,
         topic_version: TopicModelVersion(0),
-        watermark: Watermark(at(w)),
+        watermark: watermark(w),
         limit: ProjectionLimit::new(10).unwrap(),
         matching,
     };
@@ -102,7 +101,7 @@ async fn job_runs_queued_fitting_ready_expired() {
         ProjectionStatus::Ready(fit) => {
             assert_eq!(fit.started_at, at(20));
             assert_eq!(fit.fitted_at, at(30));
-            assert_eq!(fit.watermark, Watermark(at(15)));
+            assert_eq!(fit.watermark, watermark(15));
             assert_eq!((fit.matching, fit.points), (3, 3));
         }
         other => panic!("expected ready, got {other:?}"),

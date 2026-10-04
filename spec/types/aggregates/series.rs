@@ -39,7 +39,7 @@ use crate::wire::{Rejected, WireRequest};
 /// multiples of the width from the Unix epoch, so every instant belongs to
 /// exactly one bucket. One width per edge store; graph windows and series
 /// grids are aligned to it. On the wire, the number of microseconds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct BucketWidth(NonZeroU64);
 

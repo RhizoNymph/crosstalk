@@ -1,5 +1,8 @@
 {
-  "watermark": "2026-10-04T11:00:00.000000Z",
+  "watermark": {
+    "at": "2026-10-04T11:00:00.000000Z",
+    "bucket_width": 60000000
+  },
   "value": {
     "version": 2,
     "window": null,

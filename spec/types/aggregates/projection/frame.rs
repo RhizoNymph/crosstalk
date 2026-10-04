@@ -20,18 +20,19 @@
 //! as bytes. [`ProjectionFrame::from_points`] interns points into this form;
 //! [`ProjectionFrame::new`] checks it.
 //!
-//! **Binary layout** (format 2). Little-endian throughout. Ids are their
+//! **Binary layout** (format 3). Little-endian throughout. Ids are their
 //! ULID as a `u128` value in little-endian byte order; timestamps are
 //! microseconds since the Unix epoch as `u64`. Format 1 had no channels
-//! table or channel column and a 64-byte header; a decoder of format 2
-//! refuses it.
+//! table or channel column and a 64-byte header; format 2 had no bucket
+//! width, so its watermark was a bare time. A decoder of format 3 refuses
+//! both.
 //!
 //! Header, 80 bytes:
 //!
 //! | Offset | Size | Field |
 //! | --- | --- | --- |
 //! | 0 | 4 | magic `b"XTPF"` |
-//! | 4 | 2 | format, `u16` = 1 |
+//! | 4 | 2 | format, `u16` = 3 |
 //! | 6 | 2 | route kinds table length `K`, `u16` |
 //! | 8 | 16 | projection id, `u128` |
 //! | 24 | 4 | topic-model version, `u32` |
@@ -40,10 +41,11 @@
 //! | 36 | 4 | readers table length `R`, `u32` |
 //! | 40 | 4 | topics table length `T`, `u32` |
 //! | 44 | 4 | sample size (`ProjectionLimit`), `u32` |
-//! | 48 | 8 | watermark, `u64` microseconds |
+//! | 48 | 8 | watermark's time, `u64` microseconds |
 //! | 56 | 8 | matching (transmissions admitted before sampling), `u64` |
 //! | 64 | 4 | channels table length `C`, `u32` |
-//! | 68 | 12 | reserved, zero |
+//! | 68 | 8 | watermark's bucket width, `u64` microseconds, non-zero |
+//! | 76 | 4 | reserved, zero |
 //!
 //! Body, sections back to back in this order:
 //!
@@ -69,22 +71,25 @@
 //! client can view each section in place as a typed array. The total length
 //! is `80 + 16 (S + R + T + C) + 52 n + K`, rounded up to a multiple of 8,
 //! and a decoder rejects any other length, a non-zero reserved or padding
-//! byte, and a channel index that disagrees with its point's route kind.
+//! byte, a watermark time off its bucket width's boundaries, and a channel
+//! index that disagrees with its point's route kind.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
+use std::num::NonZeroU64;
 
 use super::{InvalidProjectionLimit, PointRoute, ProjectedPoint, ProjectionLimit};
 use crate::aggregates::edge::RouteKind;
+use crate::aggregates::series::BucketWidth;
 use crate::aggregates::topic::TopicModelVersion;
 use crate::ids::{AgentId, ChannelId, ProjectionId, TopicId, TransmissionId};
-use crate::support::{Finite, Timestamp, Watermark};
+use crate::support::{Finite, OffBoundary, Timestamp, Watermark};
 
 pub const MAGIC: [u8; 4] = *b"XTPF";
-pub const FORMAT: u16 = 2;
+pub const FORMAT: u16 = 3;
 pub const HEADER_LEN: usize = 80;
 /// Where the header's reserved bytes start; they run to [`HEADER_LEN`].
-pub const RESERVED_AT: usize = 68;
+pub const RESERVED_AT: usize = 76;
 /// The topic index of an outlier point.
 pub const OUTLIER: u32 = u32::MAX;
 /// The channel index of a point whose route is not a channel.
@@ -430,9 +435,17 @@ impl ProjectionFrame {
             out.extend_from_slice(&len_u32(len).to_le_bytes());
         }
         out.extend_from_slice(&header.limit.get().get().to_le_bytes());
-        out.extend_from_slice(&header.watermark.0.as_micros().to_le_bytes());
+        out.extend_from_slice(&header.watermark.at().as_micros().to_le_bytes());
         out.extend_from_slice(&header.matching.to_le_bytes());
         out.extend_from_slice(&len_u32(tables.channels.len()).to_le_bytes());
+        out.extend_from_slice(
+            &header
+                .watermark
+                .bucket_width()
+                .as_micros()
+                .get()
+                .to_le_bytes(),
+        );
         out.resize(HEADER_LEN, 0);
         for id in &columns.transmissions {
             out.extend_from_slice(&id.as_ulid().to_le_bytes());
@@ -492,9 +505,13 @@ impl ProjectionFrame {
         let topics = input.len_u32()?;
         let limit = ProjectionLimit::new(u32::from_le_bytes(input.array()?))
             .map_err(FrameDecodeError::Limit)?;
-        let watermark = Watermark(Timestamp::from_micros(u64::from_le_bytes(input.array()?)));
+        let watermark_at = Timestamp::from_micros(u64::from_le_bytes(input.array()?));
         let matching = u64::from_le_bytes(input.array()?);
         let channels = input.len_u32()?;
+        let width = NonZeroU64::new(u64::from_le_bytes(input.array()?))
+            .map(BucketWidth::from_micros)
+            .ok_or(FrameDecodeError::ZeroBucketWidth)?;
+        let watermark = Watermark::new(watermark_at, width).map_err(FrameDecodeError::Watermark)?;
         if input.array::<{ HEADER_LEN - RESERVED_AT }>()? != [0; HEADER_LEN - RESERVED_AT] {
             return Err(FrameDecodeError::NonZeroReserved);
         }
@@ -611,7 +628,11 @@ pub enum FrameDecodeError {
     UnknownRouteKind {
         byte: u8,
     },
-    /// A header byte after the channels table length is not zero.
+    /// The watermark's bucket width is zero.
+    ZeroBucketWidth,
+    /// The watermark's time is not a boundary of its bucket width.
+    Watermark(OffBoundary),
+    /// A header byte after the watermark's bucket width is not zero.
     NonZeroReserved,
     NonZeroPadding,
     /// Well-formed bytes holding a frame that breaks an invariant.

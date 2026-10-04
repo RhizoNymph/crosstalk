@@ -4,6 +4,7 @@
 //! One golden per variant; the exhaustive `golden_name` match is the
 //! reminder to add a new variant's golden.
 
+use crate::tests::wire::watermark;
 use std::num::NonZeroU64;
 
 use serde_json::{Value, json};
@@ -21,7 +22,7 @@ use crate::derived::flow::transmission::{Classification, DelegationDirection, Ro
 use crate::events::insight::{ClassificationCause, InsightEvent};
 use crate::events::{BusEvent, Envelope};
 use crate::ids::{AgentId, AlertId, AlertRuleId, ChannelId, EventId, SinkId, TransmissionId};
-use crate::support::{NonEmpty, TimeWindow, Watermark};
+use crate::support::{NonEmpty, TimeWindow};
 
 const AREA: &str = "insight";
 
@@ -119,7 +120,7 @@ fn every_event() -> Vec<InsightEvent> {
         InsightEvent::TopicVersionDropped {
             version: version(1),
         },
-        InsightEvent::WatermarkAdvanced(Watermark(at("11:59:00"))),
+        InsightEvent::WatermarkAdvanced(watermark(at("11:59:00"))),
         InsightEvent::EdgeUpdated(
             EdgeKey::new(
                 agent(ULID_A),

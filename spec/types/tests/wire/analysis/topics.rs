@@ -2,6 +2,7 @@
 //! retention and pins), `topic_sizes` and `topic_lineage` (each taking a
 //! `TopicModelVersion` from the client), and the topics `topics` pages.
 
+use crate::tests::wire::watermark;
 use std::num::NonZeroU64;
 
 use serde_json::{Value, json};
@@ -17,7 +18,7 @@ use crate::aggregates::topic_history::{
     TopicVersionHistory, TopicVersionInfo, TopicVersionStatus,
 };
 use crate::aggregates::watermark::Watermarked;
-use crate::support::{Finite, TimeWindow, Watermark};
+use crate::support::{Finite, TimeWindow};
 use crate::wire::decode_request;
 
 const AREA: &str = "topics";
@@ -193,7 +194,7 @@ fn topic_version_history_golden_in_every_status_and_retention() {
 
 #[test]
 fn topic_sizes_golden_over_a_window_and_all_time() {
-    let watermark = Watermark(at("11:00:00"));
+    let watermark = watermark(at("11:00:00"));
     let window = TimeWindow::new(at("10:00:00"), at("11:00:00")).expect("an hour");
     assert_golden(
         AREA,

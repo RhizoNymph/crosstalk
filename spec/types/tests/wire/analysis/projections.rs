@@ -4,6 +4,7 @@
 //! JSON half is the `ProjectionInfo` and whose frame is binary
 //! (`application/octet-stream`, `ProjectionFrame::encode`).
 
+use crate::tests::wire::watermark;
 use serde_json::{Value, json};
 
 use super::super::harness::{assert_golden, assert_rejected, assert_request_golden};
@@ -18,7 +19,7 @@ use crate::aggregates::projection::{
 };
 use crate::ids::{AgentId, ChannelId, ProjectionId, TransmissionId};
 use crate::paging::{Page, PageSize, ProjectionList};
-use crate::support::{Finite, TimeWindow, Watermark};
+use crate::support::{Finite, TimeWindow};
 
 const AREA: &str = "projections";
 
@@ -62,7 +63,7 @@ fn fitted(matching: u64, points: u32) -> Fitted {
     Fitted {
         started_at: at("11:06:00"),
         fitted_at: at("11:08:30"),
-        watermark: Watermark(at("11:00:00")),
+        watermark: watermark(at("11:00:00")),
         matching,
         points,
     }
@@ -222,7 +223,7 @@ fn a_projection_travels_as_info_json_and_frame_bytes() {
     let header = FrameHeader {
         projection: info.id(),
         topic_version: info.spec().topic_version(),
-        watermark: Watermark(at("11:00:00")),
+        watermark: watermark(at("11:00:00")),
         limit: info.spec().params().limit(),
         matching: 2,
     };
@@ -334,7 +335,8 @@ fn projection_infos_refuse_what_their_constructor_refuses() {
     );
     refused(
         info_json("projection_ready", |json| {
-            json["status"]["data"]["watermark"] = json!("2026-10-04T11:06:01.000000Z");
+            json["status"]["data"]["watermark"] =
+                json!({"at": "2026-10-04T11:07:00.000000Z", "bucket_width": 60_000_000});
         }),
         "WatermarkAfterStart",
     );

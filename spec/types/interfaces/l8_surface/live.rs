@@ -54,7 +54,7 @@
 //! | `AgentChanged { id }` | `Agent` | L3: new or registered agent, state change, merge (source, target, repointed agents), unmerge (the source, its former target, restored agents), rename | `agents`, `agent`, `agent_names` |
 //! | `RuleChanged { id }` | `Rule` | L6 rule store: create (operator or config), update, enable or disable, turning stale | `alert_rules` |
 //! | `VerdictChanged { id }` | `Verdict` | L5 verdict store: a verdict set or withdrawn | `verdicts`, `detection_quality`, `transmissions_by_id`, and views filtered with `FalseDetections::Exclude` |
-//! | `Watermark { at }` | `Watermark` | L7 edge store: watermark advance | every `Watermarked` query: `topology`, `channel_topology`, `series`, `overview`, `edge_transmissions`, `channel_resources`, `channel`, `channels`, `agents`, `agent`, `topic_sizes` |
+//! | `Watermark { watermark }` | `Watermark` | L7 edge store: watermark advance | every `Watermarked` query: `topology`, `channel_topology`, `series`, `overview`, `edge_transmissions`, `channel_resources`, `channel`, `channels`, `agents`, `agent`, `topic_sizes` |
 //! | `TopicVersionReady { version }` | `TopicVersion` | L6 catalog: version ready, active or superseded; pinned, unpinned or dropped | `topic_versions`, then topic-scoped queries if the active version changed |
 //! | `ProjectionReady { id }` | `Projection` | L6 projection store: job ready or failed, frame expired | `projection_status`, then `projection` |
 //!
@@ -134,9 +134,9 @@ pub enum UiEvent {
     VerdictChanged {
         id: TransmissionId,
     },
-    /// Every aggregate bucket before `at` is now final.
+    /// Every aggregate bucket before `watermark` is now final.
     Watermark {
-        at: Watermark,
+        watermark: Watermark,
     },
     /// `version`'s status changed; it may now be the active version.
     TopicVersionReady {
@@ -157,7 +157,7 @@ impl From<Changed> for UiEvent {
             Changed::Agent(id) => Self::AgentChanged { id },
             Changed::Rule(id) => Self::RuleChanged { id },
             Changed::Verdict(id) => Self::VerdictChanged { id },
-            Changed::Watermark(at) => Self::Watermark { at },
+            Changed::Watermark(watermark) => Self::Watermark { watermark },
             Changed::TopicVersion(version) => Self::TopicVersionReady { version },
             Changed::Projection(id) => Self::ProjectionReady { id },
         }

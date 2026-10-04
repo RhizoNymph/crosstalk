@@ -26,8 +26,11 @@ mod surface_reads;
 mod time;
 mod topology;
 
+use std::num::NonZeroU64;
 use std::path::Path;
 
+use crate::aggregates::series::BucketWidth;
+use crate::aggregates::watermark::Watermark;
 use crate::ids::InvalidUlidText;
 use crate::support::Timestamp;
 
@@ -39,6 +42,17 @@ pub fn id<T>(parse: fn(&str) -> Result<T, InvalidUlidText>, text: &str) -> T {
 /// A timestamp from its RFC 3339 text, for readable fixtures.
 pub fn ts(text: &str) -> Timestamp {
     Timestamp::parse_rfc3339(text).unwrap_or_else(|error| panic!("{text}: {error:?}"))
+}
+
+/// The bucket width of the fixtures' watermarks: one minute.
+pub fn minute() -> BucketWidth {
+    BucketWidth::from_micros(NonZeroU64::new(60_000_000).expect("non-zero"))
+}
+
+/// A watermark at `at` over one-minute buckets, for fixtures; `at` must be
+/// on a minute.
+pub fn watermark(at: Timestamp) -> Watermark {
+    Watermark::new(at, minute()).unwrap_or_else(|error| panic!("{error:?}"))
 }
 
 /// Ids for fixtures: three realistic ULIDs.
