@@ -17,11 +17,14 @@
 //! | `Rule` | L6 `AlertRuleStore` | create (operator or config), update, enable or disable, turning stale |
 //! | `Verdict` | L5 `TransmissionVerdicts` | a verdict record appended to the transmission's log (set or withdrawn) |
 //! | `Watermark` | L7 `EdgeStore` | the watermark advancing |
+//! | `Traffic` | L7 `EdgeStore` (`announce_traffic`) | every committed change to an edge or access bucket of an activated version (`apply`, `apply_access`) and every switch of the active version (`activate`), coalesced: at most one per traffic coalescing interval, naming the smallest bucket-aligned window that covers every bucket changed since the store's previous `Traffic` |
 //! | `TopicVersion` | L6 `TopicCatalog`, `TopicLifecycle` | a status change of that version (ready, active, superseded), and a retention change (pinned, unpinned, dropped) |
 //! | `Projection` | L6 `ProjectionStore` | a projection job becoming ready or failed, or its frame expiring |
 //!
 //! A store that changes nothing (a redelivery, an `Unchanged` action)
-//! publishes nothing. Merged agents and superseded channels are not
+//! publishes nothing. `Traffic` is the one notification that names a span
+//! rather than an entity: traffic changes every aggregate over the buckets
+//! it lands in, and a client re-queries the views whose windows meet it. Merged agents and superseded channels are not
 //! resolved here: a notification names the stored id that changed, and the
 //! re-query resolves it ([`crate::aliases`]).
 
@@ -30,7 +33,7 @@ use serde::{Deserialize, Serialize};
 use crate::aggregates::topic::TopicModelVersion;
 use crate::events::Subject;
 use crate::ids::{AgentId, AlertId, AlertRuleId, ChannelId, ProjectionId, TransmissionId};
-use crate::support::Watermark;
+use crate::support::{TimeWindow, Watermark};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(
@@ -52,6 +55,12 @@ pub enum Changed {
     /// This stored projection job became ready or failed, or its frame
     /// expired.
     Projection(ProjectionId),
+    /// Edge or access buckets changed: the smallest bucket-aligned window
+    /// covering every bucket the edge store changed since its previous
+    /// `Traffic`. It can reach closed buckets that are not final yet (a late
+    /// confirmation) and, after a switch of the active version, every
+    /// bucket that version holds.
+    Traffic(TimeWindow),
 }
 
 impl Changed {

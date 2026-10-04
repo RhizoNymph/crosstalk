@@ -2,11 +2,11 @@ use std::num::NonZeroU64;
 use std::time::Duration;
 
 use crate::aggregates::series::BucketWidth;
+use crate::aggregates::watermark::DataRevision;
 use crate::aggregates::watermark::{PipelineFrontier, Watermark, Watermarked};
 use crate::derived::flow::timing::{CorrelationTiming, InvalidTiming};
 use crate::events::Subject;
 use crate::events::insight::InsightEvent;
-use crate::aggregates::watermark::DataRevision;
 use crate::support::{Blake3, OffBoundary};
 use crate::support::{TimeWindow, Timestamp};
 use crate::tests::fixtures::at;
@@ -196,7 +196,8 @@ fn watermarked_carries_its_value() {
 #[test]
 fn a_revision_is_the_digest_of_the_watermark_and_the_value() {
     let response = Watermarked::new(wm(700), vec![3_u32, 4]).expect("a response with JSON");
-    let json = r#"{"watermark":{"at":"1970-01-01T00:00:00.000700Z","bucket_width":50},"value":[3,4]}"#;
+    let json =
+        r#"{"watermark":{"at":"1970-01-01T00:00:00.000700Z","bucket_width":50},"value":[3,4]}"#;
     assert_eq!(response.revision().digest(), Blake3::of(json.as_bytes()));
     assert_eq!(
         Ok(response.revision()),
@@ -205,8 +206,7 @@ fn a_revision_is_the_digest_of_the_watermark_and_the_value() {
     let same = Watermarked::new(wm(700), vec![3_u32, 4]).expect("a response with JSON");
     assert_eq!(same.revision(), response.revision());
     let other_value = Watermarked::new(wm(700), vec![3_u32, 5]).expect("a response with JSON");
-    let other_watermark =
-        Watermarked::new(wm(750), vec![3_u32, 4]).expect("a response with JSON");
+    let other_watermark = Watermarked::new(wm(750), vec![3_u32, 4]).expect("a response with JSON");
     assert_ne!(other_value.revision(), response.revision());
     assert_ne!(other_watermark.revision(), response.revision());
     assert_eq!(response.into_parts(), (wm(700), vec![3, 4]));

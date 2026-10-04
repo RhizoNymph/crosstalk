@@ -1,6 +1,6 @@
 [invariant]
 id = "surface.live.from-changed"
-statement = "UiEvent::from maps Changed::Alert, Channel, Agent, Rule, Verdict, Watermark, TopicVersion and Projection to AlertChanged, ChannelChanged, AgentChanged, RuleChanged, VerdictChanged, Watermark, TopicVersionReady and ProjectionReady respectively, each naming the same id or value, so every feed event has exactly one source."
+statement = "UiEvent::from maps Changed::Alert, Channel, Agent, Rule, Verdict, Watermark, TopicVersion, Projection and Traffic to AlertChanged, ChannelChanged, AgentChanged, RuleChanged, VerdictChanged, Watermark, TopicVersionReady, ProjectionReady and TrafficChanged respectively, each naming the same id or value, so every feed event has exactly one source."
 kind = "domain"
 property = "postcondition"
 requires = ["unit"]

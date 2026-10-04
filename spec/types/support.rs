@@ -191,6 +191,20 @@ impl TimeWindow {
     pub fn contains(self, at: Timestamp) -> bool {
         self.start <= at && at < self.end
     }
+
+    /// The smallest window covering both: from the earlier start to the
+    /// later end. Never empty, since neither is.
+    pub fn hull(self, other: TimeWindow) -> TimeWindow {
+        TimeWindow {
+            start: self.start.min(other.start),
+            end: self.end.max(other.end),
+        }
+    }
+
+    /// Whether the two windows share an instant.
+    pub fn meets(self, other: TimeWindow) -> bool {
+        self.start < other.end && other.start < self.end
+    }
 }
 
 /// A half-open byte range `[start, end)` into UTF-8 text, with

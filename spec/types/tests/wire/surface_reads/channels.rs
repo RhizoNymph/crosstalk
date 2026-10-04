@@ -2,7 +2,6 @@
 //! (`ChannelRow`, watermarked), `channel_names` (`ChannelName` by id) and
 //! `promotion_preview` (`PromotionPreview`).
 
-use crate::tests::wire::watermark as minute_watermark;
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
@@ -30,6 +29,7 @@ use crate::interfaces::l8_surface::channels::{
 };
 use crate::paging::{ChannelList, Cursor, Page, PageSize};
 use crate::support::{NonEmpty, Timestamp, Watermark};
+use crate::tests::wire::watermark as minute_watermark;
 
 const AREA: &str = "surface_reads/channels";
 

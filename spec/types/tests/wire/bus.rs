@@ -9,7 +9,6 @@
 //! variant, built behind exhaustive matches, so a new event does not ship
 //! without a golden.
 
-use crate::tests::wire::watermark;
 use std::collections::HashSet;
 use std::num::NonZeroU32;
 
@@ -28,6 +27,7 @@ use crate::interfaces::l2_transport::{ConsumerGroup, DeadLetter};
 use crate::paging::{Cursor, DeadLetterList, Page, PageSize};
 use crate::support::NonEmpty;
 use crate::tests::events::{every_change, every_subject, sample_events};
+use crate::tests::wire::watermark;
 
 const AREA: &str = "bus";
 
@@ -78,7 +78,8 @@ fn variant(event: &BusEvent) -> Subject {
             | Changed::Verdict(_)
             | Changed::Watermark(_)
             | Changed::TopicVersion(_)
-            | Changed::Projection(_),
+            | Changed::Projection(_)
+            | Changed::Traffic(_),
         ) => Subject::Changed,
     }
 }

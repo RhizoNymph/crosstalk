@@ -3,7 +3,6 @@
 //! golden of every `UiEvent`, one per `LiveItem` variant, and the cursor,
 //! resync reasons, stream ends and resume points.
 
-use crate::tests::wire::watermark;
 use serde_json::Value;
 
 use super::super::harness::{assert_golden, assert_rejected, assert_round_trips};
@@ -13,6 +12,8 @@ use crate::ids::{AgentId, AlertId, AlertRuleId, ChannelId, ProjectionId, Transmi
 use crate::interfaces::l8_surface::live::{
     FeedEpoch, LiveCursor, LiveEnd, LiveItem, Resume, ResyncReason, UiEvent,
 };
+use crate::support::TimeWindow;
+use crate::tests::wire::watermark;
 
 const AREA: &str = "surface_actions/live";
 
@@ -34,7 +35,8 @@ fn every_event() -> Vec<UiEvent> {
             | UiEvent::VerdictChanged { .. }
             | UiEvent::Watermark { .. }
             | UiEvent::TopicVersionReady { .. }
-            | UiEvent::ProjectionReady { .. } => event,
+            | UiEvent::ProjectionReady { .. }
+            | UiEvent::TrafficChanged { .. } => event,
         }
     }
     [
@@ -61,6 +63,13 @@ fn every_event() -> Vec<UiEvent> {
         },
         UiEvent::ProjectionReady {
             id: id(ProjectionId::from_ulid_text, ULID_C),
+        },
+        UiEvent::TrafficChanged {
+            buckets: TimeWindow::new(
+                ts("2026-10-04T12:25:00.000000Z"),
+                ts("2026-10-04T12:35:00.000000Z"),
+            )
+            .expect("not empty"),
         },
     ]
     .into_iter()

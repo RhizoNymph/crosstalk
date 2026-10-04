@@ -3,7 +3,6 @@
 //! audit events. `ExportRecord` itself is left to the audit area, whose
 //! caller field is changing shape.
 
-use crate::tests::wire::watermark as minute_watermark;
 use std::num::NonZeroU16;
 use std::path::PathBuf;
 
@@ -44,6 +43,7 @@ use crate::interfaces::l8_surface::summary::{
 };
 use crate::interfaces::l8_surface::{Permission, QueryError};
 use crate::support::{Blake3, ByteRange, Finite, NonEmpty, TimeWindow, Watermark};
+use crate::tests::wire::watermark as minute_watermark;
 use crate::wire::DecodeErrorKind;
 
 const AREA: &str = "surface_reads/export";

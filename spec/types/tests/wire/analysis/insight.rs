@@ -4,7 +4,6 @@
 //! One golden per variant; the exhaustive `golden_name` match is the
 //! reminder to add a new variant's golden.
 
-use crate::tests::wire::watermark;
 use std::num::NonZeroU64;
 
 use serde_json::{Value, json};
@@ -23,6 +22,7 @@ use crate::events::insight::{ClassificationCause, InsightEvent};
 use crate::events::{BusEvent, Envelope};
 use crate::ids::{AgentId, AlertId, AlertRuleId, ChannelId, EventId, SinkId, TransmissionId};
 use crate::support::{NonEmpty, TimeWindow};
+use crate::tests::wire::watermark;
 
 const AREA: &str = "insight";
 

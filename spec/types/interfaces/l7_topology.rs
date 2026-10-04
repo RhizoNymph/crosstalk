@@ -13,6 +13,28 @@
 //! `WatermarkAdvanced` and `Changed::Watermark` with the new value, from the
 //! transaction that makes it what graph and series queries report.
 //!
+//! **Traffic.** A store publishes what it decides, and new traffic is a
+//! change of its buckets: every write that changes a bucket a query can
+//! read records that bucket, in its transaction, as changed since the last
+//! announcement (`apply` of a contribution of an activated version,
+//! `apply_access` of a new access, and `activate` when it switches, which
+//! changes what every bucket of the two versions reads as).
+//! [`EdgeStore::announce_traffic`] publishes one `Changed::Traffic` naming
+//! the smallest bucket-aligned window covering every recorded bucket, and
+//! clears them, at most once per [`TrafficCoalesce`] interval. The
+//! topology consumer calls it after each write it makes and at least once
+//! per interval, so every change is announced within one interval of
+//! being visible to `graph`, `totals`, `channel_topology`, `series`,
+//! `transmissions` and `agent_traffic`, and to the surface reads built on
+//! them (`overview`, `channel`, `channels`, `agents`, `agent`,
+//! `topic_sizes`, `channel_resources`), whose other inputs (L5's channels
+//! and resource use, L6's assignments) commit before the contribution or
+//! access reaches this store. Not announced: a verdict copied by `judge`
+//! (buckets hold detector output only; `Changed::Verdict` announces it), a
+//! contribution of a version not yet activated (its activation does), a
+//! dropped version (`Changed::TopicVersion` does), and a watermark advance
+//! (`Changed::Watermark` does).
+//!
 //! A series query is a graph query cut into steps: for the same window,
 //! weighting, filter and topic version, the sum of every series value is the
 //! graph's [`TopologyGraph::total`], and grouped by edge each series sums to
@@ -82,6 +104,7 @@
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
+use std::time::Duration;
 
 use crate::aggregates::access::{AccessEdge, BipartiteGraph};
 use crate::aggregates::agents::AgentTraffic;
@@ -151,10 +174,45 @@ pub struct AccessContribution {
     pub at: Timestamp,
 }
 
+/// How often, at most, an edge store announces traffic
+/// ([`EdgeStore::announce_traffic`]): config `topology.traffic_coalesce`,
+/// checked by `LiveConfig::new` to be shorter than the live feed's
+/// heartbeat. Never zero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TrafficCoalesce(Duration);
+
+/// A zero coalescing interval, which would announce every write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ZeroCoalesce;
+
+impl TrafficCoalesce {
+    pub fn new(interval: Duration) -> Result<Self, ZeroCoalesce> {
+        if interval.is_zero() {
+            Err(ZeroCoalesce)
+        } else {
+            Ok(Self(interval))
+        }
+    }
+
+    pub fn as_duration(self) -> Duration {
+        self.0
+    }
+
+    /// Whether an announcement at `now` is allowed after the previous one
+    /// at `previous`: at least one interval later, or there was none.
+    pub fn allows(self, previous: Option<Timestamp>, now: Timestamp) -> bool {
+        previous.is_none_or(|previous| {
+            let micros = u64::try_from(self.0.as_micros()).unwrap_or(u64::MAX);
+            now.as_micros() >= previous.as_micros().saturating_add(micros)
+        })
+    }
+}
+
 pub trait EdgeStore {
     /// Idempotent on (`transmission`, classification version). Returns the
     /// bucket it landed in, or `SelfEdge` if sender and reader are the same
-    /// agent. Returns `LateContribution` and changes nothing when the
+    /// agent. A new contribution of an activated version records its bucket
+    /// for the next traffic announcement ([`EdgeStore::announce_traffic`]). Returns `LateContribution` and changes nothing when the
     /// classification version has been activated and the bucket ends at or
     /// before the exposed watermark, and `VersionNotRetained` for a dropped
     /// version. A `Refit` contribution that is applied, already applied or
@@ -190,8 +248,10 @@ pub trait EdgeStore {
     /// under it with cause `Refit` as the event counts. Classifications
     /// under it with cause `Confirmation`, which follow the event, do not
     /// count. `Switched` publishes `TopicVersionActivated` from the
-    /// transaction that switches; `Pending` (not complete yet) and `Ignored`
-    /// (a version not newer than the active one) change nothing.
+    /// transaction that switches and records every bucket of `version` and
+    /// of the version it replaces for the next traffic announcement;
+    /// `Pending` (not complete yet) and `Ignored` (a version not newer than
+    /// the active one) change nothing.
     /// `VersionNotRetained` for a dropped version. Drops nothing: see
     /// [`EdgeStore::drop_version`].
     fn activate(
@@ -224,10 +284,25 @@ pub trait EdgeStore {
         frontier: PipelineFrontier,
     ) -> impl Future<Output = Result<Option<Watermark>, EdgeError>> + Send;
 
+    /// Announce the traffic recorded since the previous announcement:
+    /// when a bucket has changed since then and `now` is at least the
+    /// store's [`TrafficCoalesce`] interval after the previous announcement
+    /// (or there was none), publish one `Changed::Traffic` naming the
+    /// smallest bucket-aligned window covering every changed bucket, clear
+    /// them and remember `now`, all in one transaction, and return the
+    /// window. `None`, changing nothing, when nothing changed or the
+    /// interval has not passed. The recorded buckets persist with the
+    /// buckets, so a restart loses no announcement.
+    fn announce_traffic(
+        &mut self,
+        now: Timestamp,
+    ) -> impl Future<Output = Result<Option<TimeWindow>, EdgeError>> + Send;
+
     /// Count one access into its bucket (agent and channel as recorded,
     /// `op`, the bucket holding `at`) and return the bucket after the apply.
     /// Idempotent on `access`: a redelivered access changes nothing and
-    /// returns the bucket as it is. A write: fails with `EdgeError`.
+    /// returns the bucket as it is. A new access records its bucket for the
+    /// next traffic announcement. A write: fails with `EdgeError`.
     fn apply_access(
         &mut self,
         access: &AccessContribution,
@@ -407,7 +482,8 @@ pub trait WatermarkRead {
 }
 
 /// Why a write (`apply`, `judge`, `version_ready`, `activate`,
-/// `drop_version`, `advance_watermark`) or the frontier read failed.
+/// `drop_version`, `advance_watermark`, `announce_traffic`) or the frontier
+/// read failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EdgeError {
     Store {

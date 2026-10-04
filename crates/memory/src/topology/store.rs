@@ -23,6 +23,13 @@
 //! ending at or before it is `LateContribution`. The store publishes
 //! `TopicVersionActivated`, `WatermarkAdvanced` and `Changed::Watermark`
 //! from the critical section that makes each change.
+//!
+//! **Traffic.** Each write that changes a readable bucket widens the span of
+//! changed buckets ([`EdgeState::changed`]) in its critical section: a new
+//! contribution of an activated version, a new access, and a switch of the
+//! active version (every bucket of both versions). `announce_traffic`
+//! publishes `Changed::Traffic` with the span and clears it, at most once
+//! per [`EdgeStoreConfig::traffic_coalesce`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
@@ -39,7 +46,8 @@ use crosstalk_spec::events::changed::Changed;
 use crosstalk_spec::events::insight::{ClassificationCause, InsightEvent};
 use crosstalk_spec::ids::{AccessId, TransmissionId};
 use crosstalk_spec::interfaces::l7_topology::{
-    AccessContribution, Activation, EdgeContribution, EdgeError, FrontierSource, WatermarkRead,
+    AccessContribution, Activation, EdgeContribution, EdgeError, FrontierSource, TrafficCoalesce,
+    WatermarkRead,
 };
 use crosstalk_spec::support::{TimeWindow, Timestamp};
 
@@ -54,6 +62,8 @@ pub struct EdgeStoreConfig {
     /// The correlator's timing, whose `settle_after` the watermark trails
     /// the frontier by.
     pub timing: CorrelationTiming,
+    /// How often, at most, the store announces traffic.
+    pub traffic_coalesce: TrafficCoalesce,
 }
 
 /// The reference edge store. Cloning shares the store.
@@ -84,6 +94,21 @@ pub(super) struct EdgeState {
     pub(super) verdicts: BTreeMap<TransmissionId, CurrentVerdict>,
     pub(super) accesses: BTreeMap<AccessId, AccessContribution>,
     pub(super) cursors: CursorBook<EdgeBinding, EdgeResume>,
+    /// The span of the buckets changed since the last traffic
+    /// announcement; `None` when none has.
+    pub(super) changed: Option<TimeWindow>,
+    /// When traffic was last announced.
+    pub(super) announced_at: Option<Timestamp>,
+}
+
+impl EdgeState {
+    /// Widen the span of changed buckets to cover `bucket`.
+    fn touch(&mut self, bucket: TimeWindow) {
+        self.changed = Some(match self.changed {
+            None => bucket,
+            Some(span) => span.hull(bucket),
+        });
+    }
 }
 
 /// The aligned bucket of width `width` holding `at`.
@@ -119,6 +144,8 @@ impl<V: TopologyEnv> InMemoryEdgeStore<V> {
                 verdicts: BTreeMap::new(),
                 accesses: BTreeMap::new(),
                 cursors: CursorBook::default(),
+                changed: None,
+                announced_at: None,
             })),
         }
     }
@@ -163,6 +190,9 @@ impl<V: TopologyEnv> InMemoryEdgeStore<V> {
             }
             let edge_key = self.key_of(contribution)?;
             state.contributions.insert(key, contribution.clone());
+            if state.activated.contains(&version) {
+                state.touch(bucket);
+            }
             Ok(edge_key)
         };
         if cause == ClassificationCause::Refit && matches!(result, Ok(_) | Err(EdgeError::SelfEdge))
@@ -229,6 +259,16 @@ impl<V: TopologyEnv> InMemoryEdgeStore<V> {
         let previous = state.active;
         state.active = version;
         state.activated.insert(version);
+        let width = self.config.bucket_width;
+        let buckets: Vec<TimeWindow> = state
+            .contributions
+            .iter()
+            .filter(|((stored, _), _)| *stored == version || *stored == previous)
+            .filter_map(|(_, contribution)| bucket_of(width, contribution.at))
+            .collect();
+        for bucket in buckets {
+            state.touch(bucket);
+        }
         self.outbox
             .insight(InsightEvent::TopicVersionActivated { version, previous });
         Ok(Activation::Switched { version, previous })
@@ -321,8 +361,28 @@ impl<V: TopologyEnv> InMemoryEdgeStore<V> {
         access: &AccessContribution,
     ) -> Result<AccessEdge, EdgeError> {
         let mut state = lock(&self.state);
-        let stored = *state.accesses.entry(access.access).or_insert(*access);
-        self.access_edge(&state, &stored)
+        if let Some(stored) = state.accesses.get(&access.access).copied() {
+            return self.access_edge(&state, &stored);
+        }
+        let bucket =
+            bucket_of(self.config.bucket_width, access.at).ok_or_else(|| no_bucket(access.at))?;
+        state.accesses.insert(access.access, *access);
+        state.touch(bucket);
+        self.access_edge(&state, access)
+    }
+
+    /// `EdgeStore::announce_traffic`: publish the span of changed buckets
+    /// once the coalescing interval has passed, and clear it.
+    pub(super) fn announce_impl(&self, now: Timestamp) -> Option<TimeWindow> {
+        let mut state = lock(&self.state);
+        let span = state.changed?;
+        if !self.config.traffic_coalesce.allows(state.announced_at, now) {
+            return None;
+        }
+        state.changed = None;
+        state.announced_at = Some(now);
+        self.outbox.changed(Changed::Traffic(span));
+        Some(span)
     }
 }
 

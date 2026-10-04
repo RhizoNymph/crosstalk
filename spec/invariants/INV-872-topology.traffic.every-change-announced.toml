@@ -1,0 +1,21 @@
+[invariant]
+id = "topology.traffic.every-change-announced"
+statement = "Every committed change to an edge or access bucket a query can read (a new contribution of an activated version, a new access, every bucket of both versions when activate switches) lies inside the window of a Changed::Traffic the edge store publishes after the change commits, never before the change is visible to graph, totals, channel_topology, series, transmissions and agent_traffic."
+kind = "coordination"
+requires = ["property", "dst"]
+rationale = """
+A followed view learns that new transmissions or accesses landed only
+from this event: there is no other notification of traffic, and polling
+every view on every bucket boundary would cost the gateway a full read
+per view per client. A change the event missed would leave a followed
+graph stale until the next unrelated change; an event published before
+the change is visible would make the re-query miss it.
+"""
+
+[evidence]
+property = "crosstalk_memory::topology::tests::traffic::every_change_is_covered_by_a_later_announcement"
+dst = "crosstalk_topology::dst::traffic_announced_after_every_change"
+
+[evidence-review]
+property = { agent = "true", human = "false" }
+dst = { agent = "false", human = "false" }

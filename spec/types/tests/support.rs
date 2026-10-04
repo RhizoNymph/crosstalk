@@ -47,6 +47,18 @@ fn time_window_is_half_open() {
 }
 
 #[test]
+fn time_window_hull_covers_both_and_meets_is_overlap() {
+    let window = |start, end| TimeWindow::new(at(start), at(end)).expect("not empty");
+    assert_eq!(window(10, 20).hull(window(40, 50)), window(10, 50));
+    assert_eq!(window(40, 50).hull(window(10, 20)), window(10, 50));
+    assert_eq!(window(10, 50).hull(window(20, 30)), window(10, 50));
+    assert!(window(10, 20).meets(window(19, 30)));
+    assert!(!window(10, 20).meets(window(20, 30)));
+    assert!(!window(20, 30).meets(window(10, 20)));
+    assert!(window(10, 50).meets(window(20, 30)));
+}
+
+#[test]
 fn byte_range_rejects_empty_and_inverted() {
     assert_eq!(ByteRange::new(3, 3), Err(EmptyRange));
     assert_eq!(ByteRange::new(4, 3), Err(EmptyRange));

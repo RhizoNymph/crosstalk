@@ -6,11 +6,13 @@ use crate::aggregates::topic::TopicModelVersion;
 use crate::events::changed::Changed;
 use crate::events::{BusEvent, Subject};
 use crate::ids::{AlertId, AlertRuleId, ProjectionId};
+use crate::interfaces::l7_topology::{TrafficCoalesce, ZeroCoalesce};
 use crate::interfaces::l8_surface::Permission;
 use crate::interfaces::l8_surface::live::{
     FeedEpoch, FeedWindow, FloorAboveHead, InvalidLiveConfig, LiveConfig, LiveCursor, LiveItem,
     Resume, ResumePlan, ResyncReason, UiEvent,
 };
+use crate::support::TimeWindow;
 use crate::tests::fixtures::{agent, at, channel, transmission, watermark as fixture_watermark};
 use crate::tests::operators::caller;
 
@@ -21,6 +23,7 @@ fn every_change() -> Vec<(Changed, UiEvent)> {
     let version = TopicModelVersion(3);
     let projection = ProjectionId::from_ulid(4);
     let watermark = fixture_watermark(at(60));
+    let buckets = TimeWindow::new(at(60), at(120)).expect("not empty");
     vec![
         (Changed::Alert(alert), UiEvent::AlertChanged { id: alert }),
         (
@@ -49,6 +52,10 @@ fn every_change() -> Vec<(Changed, UiEvent)> {
         (
             Changed::Projection(projection),
             UiEvent::ProjectionReady { id: projection },
+        ),
+        (
+            Changed::Traffic(buckets),
+            UiEvent::TrafficChanged { buckets },
         ),
     ]
 }
@@ -201,19 +208,57 @@ fn resume_resyncs_instead_of_losing_entries() {
 #[test]
 fn live_config_requires_heartbeat_within_retention() {
     let buffer = NonZeroU32::new(256).expect("not zero");
+    let coalesce = TrafficCoalesce::new(Duration::from_secs(2)).expect("not zero");
     assert_eq!(
-        LiveConfig::new(buffer, Duration::ZERO, Duration::from_secs(60)),
+        LiveConfig::new(buffer, Duration::ZERO, Duration::from_secs(60), coalesce),
         Err(InvalidLiveConfig::ZeroHeartbeat)
     );
     assert_eq!(
-        LiveConfig::new(buffer, Duration::from_secs(60), Duration::from_secs(60)),
+        LiveConfig::new(
+            buffer,
+            Duration::from_secs(60),
+            Duration::from_secs(60),
+            coalesce
+        ),
         Err(InvalidLiveConfig::RetentionTooShort)
     );
-    let config = LiveConfig::new(buffer, Duration::from_secs(15), Duration::from_secs(600))
-        .expect("valid limits");
+    let config = LiveConfig::new(
+        buffer,
+        Duration::from_secs(15),
+        Duration::from_secs(600),
+        coalesce,
+    )
+    .expect("valid limits");
     assert_eq!(config.buffer(), buffer);
     assert_eq!(config.heartbeat(), Duration::from_secs(15));
     assert_eq!(config.retention(), Duration::from_secs(600));
+    assert_eq!(config.traffic_coalesce(), coalesce);
+}
+
+/// `surface.live.traffic-coalesce-within-heartbeat`: traffic is announced
+/// at most once per a non-zero interval shorter than the heartbeat.
+#[test]
+fn live_config_requires_traffic_coalescing_within_the_heartbeat() {
+    let buffer = NonZeroU32::new(256).expect("not zero");
+    assert_eq!(TrafficCoalesce::new(Duration::ZERO), Err(ZeroCoalesce));
+    for coalesce in [15, 20] {
+        let coalesce = TrafficCoalesce::new(Duration::from_secs(coalesce)).expect("not zero");
+        assert_eq!(
+            LiveConfig::new(
+                buffer,
+                Duration::from_secs(15),
+                Duration::from_secs(600),
+                coalesce
+            ),
+            Err(InvalidLiveConfig::CoalesceNotWithinHeartbeat)
+        );
+    }
+    let coalesce = TrafficCoalesce::new(Duration::from_micros(10)).expect("not zero");
+    assert!(coalesce.allows(None, at(0)));
+    assert!(!coalesce.allows(Some(at(100)), at(109)));
+    assert!(coalesce.allows(Some(at(100)), at(110)));
+    assert!(coalesce.allows(Some(at(100)), at(500)));
+    assert!(!coalesce.allows(Some(at(100)), at(50)));
 }
 
 #[test]

@@ -6,7 +6,6 @@
 //! the coder (`c`) is its sub-agent; the orchestrator (`d`) is its parent;
 //! an operator vetoed merging the planner with `b`.
 
-use crate::tests::wire::watermark;
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
@@ -28,6 +27,7 @@ use crate::observed::agent::{
 use crate::observed::client::{HarnessClaim, HarnessFamily, UpstreamId};
 use crate::paging::{AgentList, Cursor, Page, PageSize};
 use crate::support::NonEmpty;
+use crate::tests::wire::watermark;
 
 const AREA: &str = "agents";
 

@@ -398,7 +398,8 @@ pub(crate) fn every_change() -> Vec<Changed> {
             | Changed::Verdict(_)
             | Changed::Watermark(_)
             | Changed::TopicVersion(_)
-            | Changed::Projection(_) => changed,
+            | Changed::Projection(_)
+            | Changed::Traffic(_) => changed,
         }
     }
     [
@@ -410,6 +411,7 @@ pub(crate) fn every_change() -> Vec<Changed> {
         Changed::Watermark(watermark(at(60))),
         Changed::TopicVersion(TopicModelVersion(3)),
         Changed::Projection(ProjectionId::from_ulid(4)),
+        Changed::Traffic(TimeWindow::new(at(60), at(120)).expect("not empty")),
     ]
     .into_iter()
     .map(declared)
@@ -429,10 +431,11 @@ fn feed_kind(event: UiEvent) -> &'static str {
         UiEvent::Watermark { .. } => "Watermark",
         UiEvent::TopicVersionReady { .. } => "TopicVersionReady",
         UiEvent::ProjectionReady { .. } => "ProjectionReady",
+        UiEvent::TrafficChanged { .. } => "TrafficChanged",
     }
 }
 
-const FEED_KINDS: [&str; 8] = [
+const FEED_KINDS: [&str; 9] = [
     "AlertChanged",
     "ChannelChanged",
     "AgentChanged",
@@ -441,6 +444,7 @@ const FEED_KINDS: [&str; 8] = [
     "Watermark",
     "TopicVersionReady",
     "ProjectionReady",
+    "TrafficChanged",
 ];
 
 #[test]

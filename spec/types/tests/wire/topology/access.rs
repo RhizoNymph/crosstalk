@@ -1,7 +1,6 @@
 //! The channel-centred graph (`QueryApi::channel_topology`) and a channel's
 //! resources with who used them (`QueryApi::channel_resources`).
 
-use crate::tests::wire::watermark;
 use serde_json::{Value, json};
 
 use super::super::harness::{assert_golden, assert_rejected};
@@ -21,6 +20,7 @@ use crate::derived::flow::resource::{Host, Locator, Resource};
 use crate::derived::flow::transmission::Route;
 use crate::ids::ResourceId;
 use crate::paging::{Page, PageSize};
+use crate::tests::wire::watermark;
 
 fn every_access_kind() -> Vec<AccessKind> {
     fn declared(kind: AccessKind) -> AccessKind {

@@ -436,6 +436,9 @@ impl EdgeStore for Dummy {
     ) -> Result<AccessEdge, EdgeError> {
         match *self {}
     }
+    async fn announce_traffic(&mut self, _now: Timestamp) -> Result<Option<TimeWindow>, EdgeError> {
+        match *self {}
+    }
     async fn graph(
         &self,
         _window: TimeWindow,
@@ -504,6 +507,7 @@ fn edge_store<T: EdgeStore>(x: &mut T, never: &Dummy) {
     assert_send(x.watermark());
     assert_send(x.advance_watermark(arg(never)));
     assert_send(x.apply_access(arg(never)));
+    assert_send(x.announce_traffic(arg(never)));
     assert_send(x.graph(arg(never), arg(never), arg(never)));
     assert_send(x.totals(arg(never), arg(never)));
     assert_send(x.channel_topology(arg(never), arg(never), arg(never)));

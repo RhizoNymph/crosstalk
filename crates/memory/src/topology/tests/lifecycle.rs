@@ -18,15 +18,15 @@ use super::support::{
 };
 use crate::analysis::tests::support::fit_ready;
 use crate::model::build::{agent, bucket_width, non_zero, ts, window};
+use crate::support::drain;
+use crate::topology::store::ManualFrontier;
+use crosstalk_spec::events::BusEvent;
+use crosstalk_spec::interfaces::l7_topology::Activation;
 
 /// A watermark at `micros` over the store's buckets.
 fn wm(micros: u64) -> Watermark {
     Watermark::new(ts(micros), bucket_width(WIDTH)).unwrap()
 }
-use crate::support::drain;
-use crate::topology::store::ManualFrontier;
-use crosstalk_spec::events::BusEvent;
-use crosstalk_spec::interfaces::l7_topology::Activation;
 
 fn frontier(ticked: u64, pending: Option<u64>) -> PipelineFrontier {
     PipelineFrontier {

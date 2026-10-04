@@ -2,7 +2,6 @@
 //! retention and pins), `topic_sizes` and `topic_lineage` (each taking a
 //! `TopicModelVersion` from the client), and the topics `topics` pages.
 
-use crate::tests::wire::watermark;
 use std::num::NonZeroU64;
 
 use serde_json::{Value, json};
@@ -19,6 +18,7 @@ use crate::aggregates::topic_history::{
 };
 use crate::aggregates::watermark::Watermarked;
 use crate::support::{Finite, TimeWindow};
+use crate::tests::wire::watermark;
 use crate::wire::decode_request;
 
 const AREA: &str = "topics";

@@ -12,6 +12,7 @@ use crosstalk_spec::ids::{
     AccessId, AgentId, AlertRuleId, AuditId, ChannelId, OperatorId, ProjectionId, SinkId, TopicId,
     TransmissionId,
 };
+use crosstalk_spec::interfaces::l7_topology::TrafficCoalesce;
 use crosstalk_spec::support::{Similarity, TimeWindow, Timestamp};
 
 use crate::analysis::catalog::{CatalogConfig, InMemoryTopicCatalog, RetentionPolicy};
@@ -125,6 +126,11 @@ pub fn watermark(micros: u64) -> Watermark {
 /// One-microsecond-aligned buckets of `micros`.
 pub fn bucket_width(micros: u64) -> BucketWidth {
     BucketWidth::from_micros(non_zero(micros))
+}
+
+/// A traffic coalescing interval of `micros`; `None` for zero.
+pub fn coalesce(micros: u64) -> Option<TrafficCoalesce> {
+    TrafficCoalesce::new(Duration::from_micros(micros)).ok()
 }
 
 /// A correlator timing whose `settle_after` is `settle_micros`.

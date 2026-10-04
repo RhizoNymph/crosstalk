@@ -87,6 +87,9 @@ pub enum EdgeOp {
         ticked: u64,
         pending: Option<u64>,
     },
+    Announce {
+        now: u64,
+    },
     Access {
         n: u64,
         agent: u64,
@@ -158,6 +161,7 @@ pub fn edge_op() -> impl Strategy<Value = EdgeOp> {
         1 => (0u32..5).prop_map(|version| EdgeOp::Drop { version }),
         2 => (0u64..12, 0u8..3, 1u32..4).prop_map(|(n, verdict, revision)| EdgeOp::Judge { n, verdict, revision }),
         2 => (0u64..300, prop::option::of(0u64..300)).prop_map(|(ticked, pending)| EdgeOp::Advance { ticked, pending }),
+        2 => (0u64..300).prop_map(|now| EdgeOp::Announce { now }),
         3 => (0u64..10, 0u64..5, 0u64..4, any::<bool>(), 0u64..250)
             .prop_map(|(n, agent, channel, write, at)| EdgeOp::Access { n, agent, channel, write, at }),
         1 => (0u64..5, 0u64..5).prop_map(|(from, into)| EdgeOp::Merge { from, into }),
@@ -533,6 +537,11 @@ pub async fn play<S: EdgeSubject>(
             };
             let theirs = subject.advance_watermark(frontier).await;
             let ours = reference.advance_watermark(frontier).await;
+            same(step, &label, &theirs, &ours)?;
+        }
+        EdgeOp::Announce { now } => {
+            let theirs = subject.announce_traffic(ts(*now)).await;
+            let ours = reference.announce_traffic(ts(*now)).await;
             same(step, &label, &theirs, &ours)?;
         }
         EdgeOp::Access {

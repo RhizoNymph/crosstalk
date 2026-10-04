@@ -17,7 +17,7 @@ use crate::analysis::aliases::StaticDirectory;
 use crate::analysis::catalog::InMemoryTopicCatalog;
 use crate::analysis::tests::support::fit_ready;
 use crate::model::build::{
-    agent, bucket_width, catalog, timing, topic_id, transmission, ts, window,
+    agent, bucket_width, catalog, coalesce, timing, topic_id, transmission, ts, window,
 };
 use crate::support::Outbox;
 use crate::topology::env::{Env, StaticNodes};
@@ -27,6 +27,8 @@ pub type TestEnv = Env<InMemoryTopicCatalog, StaticDirectory, StaticNodes>;
 pub type Store = InMemoryEdgeStore<TestEnv>;
 
 pub const WIDTH: u64 = 10;
+/// The traffic coalescing interval, in microseconds.
+pub const COALESCE: u64 = 5;
 pub const SETTLE: u64 = 20;
 
 pub struct World {
@@ -51,6 +53,7 @@ pub fn world() -> World {
     let config = EdgeStoreConfig {
         bucket_width: bucket_width(WIDTH),
         timing: timing(SETTLE).unwrap(),
+        traffic_coalesce: coalesce(COALESCE).unwrap(),
     };
     World {
         catalog,

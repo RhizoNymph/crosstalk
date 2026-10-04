@@ -26,7 +26,7 @@ use crosstalk_spec::interfaces::l7_topology::{
     AccessContribution, Activation, EdgeContribution, EdgeError, EdgeQueryError, EdgeStore,
 };
 use crosstalk_spec::paging::{EdgeTransmissionList, PageRequest};
-use crosstalk_spec::support::TimeWindow;
+use crosstalk_spec::support::{TimeWindow, Timestamp};
 
 use super::env::{EnvAliases, TopologyEnv};
 use super::fold::{
@@ -225,6 +225,10 @@ impl<V: TopologyEnv> EdgeStore for InMemoryEdgeStore<V> {
 
     async fn apply_access(&mut self, access: &AccessContribution) -> Result<AccessEdge, EdgeError> {
         self.apply_access_impl(access)
+    }
+
+    async fn announce_traffic(&mut self, now: Timestamp) -> Result<Option<TimeWindow>, EdgeError> {
+        Ok(self.announce_impl(now))
     }
 
     async fn graph(

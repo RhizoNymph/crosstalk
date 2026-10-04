@@ -4,7 +4,6 @@
 //! one golden of every outcome, rejection, config change and subject.
 //! A record keeps a `CallerSnapshot` of its caller, never a `Caller`.
 
-use crate::tests::wire::watermark;
 use std::num::NonZeroU16;
 
 use serde_json::Value;
@@ -40,6 +39,7 @@ use crate::interfaces::l8_surface::{
 use crate::observed::agent::{IdentityEvidence, IdentityScope};
 use crate::paging::{AuditList, Cursor, Page, PageSize};
 use crate::support::{Blake3, NonEmpty, TimeWindow};
+use crate::tests::wire::watermark;
 
 const AREA: &str = "surface_actions/audit";
 

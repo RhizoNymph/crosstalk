@@ -4,7 +4,6 @@
 //! JSON half is the `ProjectionInfo` and whose frame is binary
 //! (`application/octet-stream`, `ProjectionFrame::encode`).
 
-use crate::tests::wire::watermark;
 use serde_json::{Value, json};
 
 use super::super::harness::{assert_golden, assert_rejected, assert_request_golden};
@@ -20,6 +19,7 @@ use crate::aggregates::projection::{
 use crate::ids::{AgentId, ChannelId, ProjectionId, TransmissionId};
 use crate::paging::{Page, PageSize, ProjectionList};
 use crate::support::{Finite, TimeWindow};
+use crate::tests::wire::watermark;
 
 const AREA: &str = "projections";
 

@@ -1,0 +1,24 @@
+[invariant]
+id = "topology.traffic.announced-coalesced"
+statement = "EdgeStore::announce_traffic publishes at most one Changed::Traffic per TrafficCoalesce interval of the times it is given, names the smallest bucket-aligned window covering every bucket changed since the previous announcement, clears them, and publishes nothing when no bucket changed."
+kind = "coordination"
+requires = ["unit", "dst"]
+rationale = """
+Every transmission changes a bucket; announcing each would send the live
+feed one event per transmission and every followed view one re-query per
+transmission. Coalescing bounds the feed to one traffic event per
+interval, and one window covering the changes lets a client skip views
+whose windows it does not meet.
+"""
+
+[evidence]
+unit = [
+    "crosstalk_memory::topology::tests::traffic::new_traffic_is_announced_once_per_interval",
+    "crosstalk_memory::topology::tests::traffic::the_window_covers_every_bucket_changed_since_the_last_announcement",
+    "crosstalk_memory::topology::tests::traffic::activation_announces_the_buckets_of_both_versions",
+]
+dst = "crosstalk_topology::dst::traffic_coalesced_under_bursts"
+
+[evidence-review]
+unit = { agent = "true", human = "false" }
+dst = { agent = "false", human = "false" }

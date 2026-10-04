@@ -2,7 +2,6 @@
 //! totals (`overview`), the edge-table key `EdgeUpdated` carries, and the
 //! drill-down behind an edge (`edge_transmissions`).
 
-use crate::tests::wire::watermark;
 use serde_json::{Value, json};
 
 use super::super::harness::{assert_golden, assert_rejected};
@@ -21,6 +20,7 @@ use crate::derived::flow::transmission::Route;
 use crate::ids::TransmissionId;
 use crate::paging::{Cursor, EdgeTransmissionList, Page, PageSize};
 use crate::support::{NonEmpty, TimeWindow};
+use crate::tests::wire::watermark;
 
 fn parts() -> TopologyGraphParts {
     TopologyGraphParts {

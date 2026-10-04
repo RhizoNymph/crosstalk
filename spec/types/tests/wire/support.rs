@@ -1,7 +1,6 @@
 //! The shared building blocks on the wire, and the checked ones refusing
 //! what their constructors refuse.
 
-use crate::tests::wire::watermark;
 use std::num::{NonZeroU16, NonZeroU32};
 
 use super::harness::{assert_golden, assert_rejected, assert_round_trips};
@@ -11,6 +10,7 @@ use crate::ids::AgentId;
 use crate::support::{
     ByteRange, Capped, Change, DisplayText, NonBlank, NonEmpty, Share, Similarity, TimeWindow,
 };
+use crate::tests::wire::watermark;
 
 const AREA: &str = "support";
 

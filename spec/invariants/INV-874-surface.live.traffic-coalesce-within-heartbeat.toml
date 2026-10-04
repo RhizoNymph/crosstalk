@@ -1,0 +1,19 @@
+[invariant]
+id = "surface.live.traffic-coalesce-within-heartbeat"
+statement = "The edge store's traffic coalescing interval is non-zero (TrafficCoalesce::new) and shorter than the live feed's heartbeat (LiveConfig::new refuses it otherwise), and TrafficCoalesce::allows permits an announcement exactly when none was made or the previous one is at least one interval earlier."
+kind = "representation"
+requires = ["type", "unit"]
+rationale = """
+A zero interval would announce every write. An interval as long as the
+heartbeat would let a quiet stream's client wait a whole heartbeat to
+hear of traffic that landed just after the last announcement, and a
+followed view would lag the gateway by more than one tick.
+"""
+
+[evidence]
+type = "crosstalk_spec::interfaces::l8_surface::live::LiveConfig::new"
+unit = "crosstalk_spec::tests::live::live_config_requires_traffic_coalescing_within_the_heartbeat"
+
+[evidence-review]
+type = { agent = "true", human = "false" }
+unit = { agent = "true", human = "false" }

@@ -27,7 +27,7 @@ use crosstalk_spec::support::{Change, TimeWindow, Timestamp};
 
 use crate::analysis::aliases::StaticDirectory;
 use crate::analysis::catalog::{CatalogConfig, InMemoryTopicCatalog, RetentionPolicy};
-use crate::model::build::{bucket_width, similarity, timing, ts};
+use crate::model::build::{bucket_width, coalesce, similarity, timing, ts};
 use crate::support::Outbox;
 use crate::topology::env::{Env, StaticNodes};
 use crate::topology::store::{EdgeStoreConfig, InMemoryEdgeStore};
@@ -50,11 +50,12 @@ pub struct EdgeWorld {
 }
 
 /// The harness's store configuration: 10 µs buckets, `settle_after` of
-/// 20 µs.
+/// 20 µs, traffic announced at most every 5 µs.
 pub fn edge_config() -> Option<EdgeStoreConfig> {
     Some(EdgeStoreConfig {
         bucket_width: bucket_width(10),
         timing: timing(20)?,
+        traffic_coalesce: coalesce(5)?,
     })
 }
 
@@ -217,6 +218,13 @@ impl EdgeStore for ReferenceEdges {
         access: &AccessContribution,
     ) -> impl Future<Output = Result<AccessEdge, EdgeError>> + Send {
         self.store.apply_access(access)
+    }
+
+    fn announce_traffic(
+        &mut self,
+        now: Timestamp,
+    ) -> impl Future<Output = Result<Option<TimeWindow>, EdgeError>> + Send {
+        self.store.announce_traffic(now)
     }
 
     fn graph(

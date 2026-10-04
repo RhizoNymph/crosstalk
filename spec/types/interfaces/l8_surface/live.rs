@@ -57,11 +57,12 @@
 //! | `Watermark { watermark }` | `Watermark` | L7 edge store: watermark advance | every `Watermarked` query: `topology`, `channel_topology`, `series`, `overview`, `edge_transmissions`, `channel_resources`, `channel`, `channels`, `agents`, `agent`, `topic_sizes` |
 //! | `TopicVersionReady { version }` | `TopicVersion` | L6 catalog: version ready, active or superseded; pinned, unpinned or dropped | `topic_versions`, then topic-scoped queries if the active version changed |
 //! | `ProjectionReady { id }` | `Projection` | L6 projection store: job ready or failed, frame expired | `projection_status`, then `projection` |
+//! | `TrafficChanged { buckets }` | `Traffic` | L7 edge store: edge or access buckets changed (coalesced, at most one per traffic coalescing interval) | every `Watermarked` query whose window meets `buckets` (or has none), and `channel` and `channels` whatever their window, since a row's last activity is over all time |
 //!
 //! **Permissions.** Subscribing needs `View`. Every event except
 //! `ProjectionReady` needs only `View`: it names an alert, channel, agent,
-//! rule, transmission (whose verdict log `verdicts` returns), watermark or
-//! topic version, all of which View queries return.
+//! rule, transmission (whose verdict log `verdicts` returns), watermark,
+//! topic version or span of buckets, all of which View queries return.
 //! `ProjectionReady` names a projection job, which only `projection_status`
 //! and `projection` (Content) return, so it reaches only callers with
 //! `Content`
@@ -104,8 +105,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::aggregates::topic::TopicModelVersion;
 use crate::events::changed::Changed;
 use crate::ids::{AgentId, AlertId, AlertRuleId, ChannelId, ProjectionId, TransmissionId};
+use crate::interfaces::l7_topology::TrafficCoalesce;
 use crate::interfaces::l8_surface::{Caller, Permission, QueryError};
-use crate::support::Watermark;
+use crate::support::{TimeWindow, Watermark};
 use crate::wire::decode_text;
 
 /// One live event: an id to re-query, never the entity's state.
@@ -147,6 +149,12 @@ pub enum UiEvent {
     ProjectionReady {
         id: ProjectionId,
     },
+    /// Traffic changed the edge or access buckets in `buckets`: a client
+    /// re-queries every aggregate whose window meets it. The only event
+    /// that tells a followed view new transmissions or accesses landed.
+    TrafficChanged {
+        buckets: TimeWindow,
+    },
 }
 
 impl From<Changed> for UiEvent {
@@ -160,6 +168,7 @@ impl From<Changed> for UiEvent {
             Changed::Watermark(watermark) => Self::Watermark { watermark },
             Changed::TopicVersion(version) => Self::TopicVersionReady { version },
             Changed::Projection(id) => Self::ProjectionReady { id },
+            Changed::Traffic(buckets) => Self::TrafficChanged { buckets },
         }
     }
 }
@@ -175,7 +184,8 @@ impl UiEvent {
             | Self::RuleChanged { .. }
             | Self::VerdictChanged { .. }
             | Self::Watermark { .. }
-            | Self::TopicVersionReady { .. } => Permission::View,
+            | Self::TopicVersionReady { .. }
+            | Self::TrafficChanged { .. } => Permission::View,
         }
     }
 
@@ -417,12 +427,15 @@ impl LiveEnd {
 
 /// Feed limits. Built only through [`LiveConfig::new`]: the heartbeat is
 /// non-zero and retention outlasts it, so a cursor from the last heartbeat
-/// is still replayable when the client reconnects at once.
+/// is still replayable when the client reconnects at once; and the edge
+/// store's traffic coalescing interval is shorter than the heartbeat, so a
+/// client hears of new traffic before its next heartbeat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LiveConfig {
     buffer: NonZeroU32,
     heartbeat: Duration,
     retention: Duration,
+    traffic_coalesce: TrafficCoalesce,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -430,6 +443,8 @@ pub enum InvalidLiveConfig {
     ZeroHeartbeat,
     /// Retention must be longer than the heartbeat interval.
     RetentionTooShort,
+    /// The traffic coalescing interval must be shorter than the heartbeat.
+    CoalesceNotWithinHeartbeat,
 }
 
 impl LiveConfig {
@@ -437,6 +452,7 @@ impl LiveConfig {
         buffer: NonZeroU32,
         heartbeat: Duration,
         retention: Duration,
+        traffic_coalesce: TrafficCoalesce,
     ) -> Result<Self, InvalidLiveConfig> {
         if heartbeat.is_zero() {
             return Err(InvalidLiveConfig::ZeroHeartbeat);
@@ -444,10 +460,14 @@ impl LiveConfig {
         if retention <= heartbeat {
             return Err(InvalidLiveConfig::RetentionTooShort);
         }
+        if traffic_coalesce.as_duration() >= heartbeat {
+            return Err(InvalidLiveConfig::CoalesceNotWithinHeartbeat);
+        }
         Ok(Self {
             buffer,
             heartbeat,
             retention,
+            traffic_coalesce,
         })
     }
 
@@ -463,6 +483,13 @@ impl LiveConfig {
     /// How long feed log entries are kept for replay.
     pub fn retention(self) -> Duration {
         self.retention
+    }
+
+    /// The edge store's traffic coalescing interval: the gateway hands it
+    /// to L7 at wiring time, so `Changed::Traffic` arrives at most once per
+    /// interval and within one interval of a change.
+    pub fn traffic_coalesce(self) -> TrafficCoalesce {
+        self.traffic_coalesce
     }
 }
 

@@ -281,6 +281,10 @@ impl EdgeStore for DeafEdges {
         self.0.apply_access(access).await
     }
 
+    async fn announce_traffic(&mut self, now: Timestamp) -> Result<Option<TimeWindow>, EdgeError> {
+        self.0.announce_traffic(now).await
+    }
+
     async fn graph(
         &self,
         window: TimeWindow,

@@ -49,5 +49,14 @@
     "data": {
       "id": "01J9Z3N4P5Q6R7S8T9V0W1X2Y3"
     }
+  },
+  {
+    "type": "traffic_changed",
+    "data": {
+      "buckets": {
+        "start": "2026-10-04T12:25:00.000000Z",
+        "end": "2026-10-04T12:35:00.000000Z"
+      }
+    }
   }
 ]
