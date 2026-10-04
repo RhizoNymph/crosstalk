@@ -48,9 +48,13 @@
 //! **Responses.** A success is the route's [`Success`]: for JSON, the
 //! method's `Ok` value as JSON (an `Option` result's `None` is `200` with
 //! `null`; `404` is only ever `QueryError::NotFound`). An error is
-//! [`ErrorStatus::status`] with the error's wire JSON. Every response except
-//! a ready projection frame carries `Cache-Control: no-store`: what a
-//! caller sees depends on its permissions and on live state.
+//! [`ErrorStatus::status`] with the error's wire JSON. A `Watermarked`
+//! response carries its revision as a strong `ETag` and
+//! `Cache-Control: private, no-cache`, and a matching `If-None-Match` is
+//! `304` ([`revision`]); a ready projection or extension frame is cached by
+//! its digest ([`frame`]). Every other response carries
+//! `Cache-Control: no-store`: what a caller sees depends on its permissions
+//! and on live state.
 
 pub mod auth;
 pub mod bodies;
@@ -58,6 +62,7 @@ pub mod export;
 pub mod frame;
 pub mod path;
 pub mod request;
+pub mod revision;
 pub mod routes;
 pub mod sse;
 pub mod status;

@@ -87,3 +87,26 @@ fn a_frame_not_ready_is_a_conflict_and_an_expired_one_gone() {
     let gone = QueryError::ProjectionNotRetained { projection: id };
     assert_eq!(gone.status(), Status::Gone);
 }
+
+/// `surface.http.revision-etag`: a watermarked response's ETag is its
+/// quoted revision, and a matching `If-None-Match` is `304`.
+#[test]
+fn a_watermarked_response_is_revalidated_by_its_revision() {
+    use crate::aggregates::watermark::Watermarked;
+    use crate::interfaces::l8_surface::http::revision::{CACHE_CONTROL, RevisionTag};
+    use crate::tests::fixtures::{at, watermark};
+
+    let response = Watermarked::new(watermark(at(60)), 3_u32).expect("a response with JSON");
+    let tag = RevisionTag::of(response.revision());
+    let etag = tag.etag();
+    assert_eq!(
+        etag,
+        format!("\"{}\"", response.revision().digest().to_hex())
+    );
+    assert!(tag.not_modified(Some(&etag)));
+    assert!(tag.not_modified(Some(&format!("W/{etag}"))));
+    assert!(!tag.not_modified(None));
+    let changed = Watermarked::new(watermark(at(60)), 4_u32).expect("a response with JSON");
+    assert!(!RevisionTag::of(changed.revision()).not_modified(Some(&etag)));
+    assert_eq!(CACHE_CONTROL, "private, no-cache");
+}

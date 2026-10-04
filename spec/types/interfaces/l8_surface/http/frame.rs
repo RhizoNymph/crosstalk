@@ -98,15 +98,20 @@ impl FrameCache {
     /// answer is `304 Not Modified`: `*`, or a list naming this ETag, weak
     /// or strong (RFC 9110 compares `If-None-Match` weakly).
     pub fn not_modified(&self, if_none_match: Option<&str>) -> bool {
-        let Some(header) = if_none_match else {
-            return false;
-        };
-        let etag = self.etag();
-        header.trim() == "*"
-            || header
-                .split(',')
-                .map(|tag| tag.trim())
-                .map(|tag| tag.strip_prefix("W/").unwrap_or(tag))
-                .any(|tag| tag == etag)
+        if_none_match_names(if_none_match, &self.etag())
     }
+}
+
+/// Whether an `If-None-Match` header names `etag`: `*`, or a list naming
+/// it, weak or strong (RFC 9110 compares `If-None-Match` weakly).
+pub fn if_none_match_names(if_none_match: Option<&str>, etag: &str) -> bool {
+    let Some(header) = if_none_match else {
+        return false;
+    };
+    header.trim() == "*"
+        || header
+            .split(',')
+            .map(|tag| tag.trim())
+            .map(|tag| tag.strip_prefix("W/").unwrap_or(tag))
+            .any(|tag| tag == etag)
 }

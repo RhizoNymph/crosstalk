@@ -1,0 +1,20 @@
+[invariant]
+id = "surface.http.revision-etag"
+statement = "Over HTTP a Watermarked response carries its DataRevision as a strong ETag (the quoted lower-case hex) with Cache-Control: private, no-cache, and a request whose If-None-Match names it is answered 304 with no body, after the method's permission check and read returned Ok."
+kind = "domain"
+property = "postcondition"
+requires = ["unit", "integration"]
+rationale = """
+A followed view re-reads every aggregate on each bucket boundary and each
+traffic notification; most answers are unchanged, and a 304 saves sending
+a graph of thousands of edges. Checking after the read keeps a revoked
+permission from being answered with 304.
+"""
+
+[evidence]
+unit = "crosstalk_spec::tests::wire::http::frame::a_watermarked_response_is_revalidated_by_its_revision"
+integration = "crosstalk_api::tests::watermarked_reads_answer_not_modified"
+
+[evidence-review]
+unit = { agent = "true", human = "false" }
+integration = { agent = "false", human = "false" }
