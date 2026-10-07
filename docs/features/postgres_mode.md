@@ -297,6 +297,12 @@ one database test each, run on 16 MiB stacks (`common::big_stack`, the
 killed gateway's runtime too) so a stack overflow aborts one binary only
 and names its thread (`gateway-test`, `gateway-test-worker`,
 `killed-gateway-worker`).
+`spool_outage_serve_runtime` runs the cut-once outage (lock lost, graceful
+stop, restart, drain) with every gateway task on a runtime from
+`crosstalk_gateway::runtime::builder`, the builder `serve` uses (tokio's
+default worker count and 2 MiB worker stacks), only its threads named
+`serve-runtime-worker`: an overflow on the outage path there is a
+production bug, not the harness's.
 
 The wiki relay is sent as HTTP through `gateway::start_on` (role `all`,
 `store` and `spool` sections, a manual clock set to each exchange's end,
@@ -405,7 +411,8 @@ on `crates/api/tests/support/pg_world.rs`:
 | `crates/e2e/tests/common/mod.rs` | the Postgres-mode harness the e2e tests share (W9) | `Volume`, `start_pg`, `kill_pg`, `stop_pg`, `uninterrupted`, `finish_and_compare` |
 | `crates/e2e/tests/restart/main.rs` | kill and restart, cursors, ids (W9) | tests |
 | `crates/e2e/tests/common/gateway.rs` | the gateway harness of the spool tests (W9) | `Gateway`, `Run`, `outage`, `uninterrupted`, `read_back` |
-| `crates/e2e/tests/{spool,spool_outage,spool_outage_twice,spool_kill}/main.rs` | the spool through the gateway (W9) | tests |
+| `crates/e2e/tests/{spool,spool_outage,spool_outage_twice,spool_kill,spool_outage_serve_runtime}/main.rs` | the spool through the gateway (W9) | tests |
+| `crates/gateway/src/runtime.rs` | the runtime `serve` runs on, shared with the tests | `builder`, `build` |
 | `crates/gateway/src/main.rs`, `crates/gateway/src/gateway/mod.rs` | `serve` exits non-zero once the pipeline's lock is lost (stopgap) | `Running::fatal`, `Fatal`, `FatalCause`, `Running::shutdown_bound` |
 | `crates/api/tests/support/pg_world.rs`, `crates/{api,client}/tests/conformance_pg.rs` | conformance over Postgres (W9) | the Postgres harnesses |
 | `crates/conformance/src/harness/mod.rs` | `Harness::unavailable`: skip a harness whose backend is not configured (W9) | `Harness` |

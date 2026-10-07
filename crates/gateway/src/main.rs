@@ -22,10 +22,7 @@ fn main() -> ExitCode {
         print!("{USAGE}");
         return ExitCode::SUCCESS;
     }
-    let runtime = match tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-    {
+    let runtime = match crosstalk_gateway::runtime::build() {
         Ok(runtime) => runtime,
         Err(error) => {
             eprintln!("crosstalk: starting the tokio runtime: {error}");
