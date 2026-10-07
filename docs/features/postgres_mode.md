@@ -289,7 +289,14 @@ processes on `SERVE_IDS` (`PgIds::Entropy`), killed or stopped in turn,
 each merging B into A, unmerging and renaming at the very same instant:
 every merge id is new and no audit id repeats.
 
-### The spool through the gateway (`crates/e2e/tests/spool`)
+### The spool through the gateway (`crates/e2e/tests/spool*`)
+
+The harness is `crates/e2e/tests/common/gateway.rs`. `spool` holds the
+spool-full test; `spool_outage`, `spool_outage_twice` and `spool_kill` hold
+one database test each, run on 16 MiB stacks (`common::big_stack`, the
+killed gateway's runtime too) so a stack overflow aborts one binary only
+and names its thread (`gateway-test`, `gateway-test-worker`,
+`killed-gateway-worker`).
 
 The wiki relay is sent as HTTP through `gateway::start_on` (role `all`,
 `store` and `spool` sections, a manual clock set to each exchange's end,
@@ -306,10 +313,14 @@ compared renamed with an uninterrupted gateway run's.
   exceeds the bound; the proxy answers all four unchanged; `/readyz` 503
   `dropping: spool full`; the metrics.
 - `database_cut_mid_stream_spools_then_drains_to_the_uninterrupted_answers`:
-  cut after the first exchange, two exchanges forwarded and spooled,
-  `/readyz` 200 `degraded`/`spooling`, `crosstalk_spool_*`; restored, the
-  spool drains (`drained: 2`), `/readyz` `ok`; the last exchange; equal
-  answers.
+  cut after the first exchange, two exchanges forwarded and spooled
+  (`capture: spooling`, `crosstalk_spool_*`); the lock's loss
+  (`Running::fatal`), a graceful stop, a fresh start on the same data
+  directory with the link still cut (records recovered, 200 degraded,
+  `waiting_for_database`); restored, the spool drains (`drained: 2`),
+  `/readyz` `ok`; the last exchange; every capture in the log once; equal
+  answers. `database_cut_twice_drains_to_the_uninterrupted_answers`: the
+  same, twice.
 - `gateway_killed_while_spooling_drains_once_after_restart`: the first
   gateway runs on a runtime of its own; cut, one capture spooled, the
   runtime shut down (every task dropped, as a crash); restarted with the
@@ -317,20 +328,32 @@ compared renamed with an uninterrupted gateway run's.
   spools behind it (`waiting_for_database`); restored, drained; every
   capture is in `transport.events` exactly once; equal answers.
 
-**Known failure (production bug, reported, not fixed).** A database
-outage that drops the pipeline lock's own connection (every `DbLink`
-cut does) stops a running pipeline for good: its next ping (within
-`store::lock::PING`, 5 s) fails, `run_pipeline` shuts the live process
-down, reports `pipeline: stopped: pipeline lock lost` and
-`pipeline_lock: lost` (503), and then only waits for the process to stop;
-it never goes back to waiting for the database and the lock. The design
-("Restart semantics end to end": ready, degraded, while the database is
-down; recovery once it answers) expects it to resume. The mid-stream
-outage test asserts the design and fails fast on `stopped`/`lost` with
-the gateway's state; the kill test does not hit it (the restarted gateway
-takes the lock only after the link is restored). Resuming in process also
-needs `PgBus` to be usable after `Live::shutdown` stopped its tasks, or a
-new bus.
+**A Postgres outage restarts the gateway (stopgap).** An outage that
+drops the pipeline lock's own connection (every `DbLink` cut does, and
+so does a database restart) fails the lock's next ping (within
+`store::lock::PING`, 5 s). The pipeline then stops (`pipeline: stopped:
+pipeline lock lost: <why> (database reachable|unreachable)`,
+`pipeline_lock: lost`, 503), logged as a structured error (`cause =
+pipeline_lock_lost`, `session`, `database`). `Running::fatal` resolves
+with `FatalCause::PipelineLockLost`; `serve` shuts down gracefully within
+`Running::shutdown_bound` and exits non-zero. The supervisor (compose:
+`restart: unless-stopped`) starts it again: the proxy listens at once,
+captures spool while the database is down (200 degraded,
+`waiting_for_database`), and once it answers the pipeline recovers and the
+spool drains. The cost is a few seconds of proxy downtime per outage
+(INV-1221 is scoped accordingly); nothing captured is lost, since the
+spool is on disk. The two outage tests check exactly this: the lock's
+loss, the graceful stop, a fresh start on the same data directory with
+the database still down, then the drain and the uninterrupted run's
+answers (`database_cut_twice_drains_to_the_uninterrupted_answers` does it
+twice).
+
+**Follow-up: resume in process.** The pipeline should go back to waiting
+for the database and the lock and run recovery again, without a restart.
+That needs `PgBus` to survive `Live::shutdown` (it stops the bus's shared
+tasks), a fresh live generation (stores, stages, surface, the API router,
+`Late`'s once-set reporter and stage probes), and the lock's loss told
+apart from another holder.
 
 ### Conformance over Postgres
 
@@ -381,7 +404,9 @@ on `crates/api/tests/support/pg_world.rs`:
 | `crates/e2e/src/answers.rs` | the answer set and its renaming (W9) | `answers`, `Answers`, `Answers::renamed` |
 | `crates/e2e/tests/common/mod.rs` | the Postgres-mode harness the e2e tests share (W9) | `Volume`, `start_pg`, `kill_pg`, `stop_pg`, `uninterrupted`, `finish_and_compare` |
 | `crates/e2e/tests/restart/main.rs` | kill and restart, cursors, ids (W9) | tests |
-| `crates/e2e/tests/spool/main.rs` | the spool through the gateway (W9) | tests |
+| `crates/e2e/tests/common/gateway.rs` | the gateway harness of the spool tests (W9) | `Gateway`, `Run`, `outage`, `uninterrupted`, `read_back` |
+| `crates/e2e/tests/{spool,spool_outage,spool_outage_twice,spool_kill}/main.rs` | the spool through the gateway (W9) | tests |
+| `crates/gateway/src/main.rs`, `crates/gateway/src/gateway/mod.rs` | `serve` exits non-zero once the pipeline's lock is lost (stopgap) | `Running::fatal`, `Fatal`, `FatalCause`, `Running::shutdown_bound` |
 | `crates/api/tests/support/pg_world.rs`, `crates/{api,client}/tests/conformance_pg.rs` | conformance over Postgres (W9) | the Postgres harnesses |
 | `crates/conformance/src/harness/mod.rs` | `Harness::unavailable`: skip a harness whose backend is not configured (W9) | `Harness` |
 

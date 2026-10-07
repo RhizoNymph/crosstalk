@@ -8,6 +8,8 @@
 //! Each test binary includes this module (`#[path]`) and uses part of it.
 #![allow(dead_code)]
 
+pub mod gateway;
+
 use std::future::Future;
 use std::num::{NonZeroU16, NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::path::{Path, PathBuf};
@@ -416,5 +418,35 @@ pub async fn finish_and_compare(live: &Live<PgSet>, scenario: &Scenario, expecte
             &expected[pass],
             &format!("pass {pass}: the restarted run differs from the uninterrupted one"),
         );
+    }
+}
+
+/// How much stack the gateway tests give every thread: debug builds of the
+/// pipeline's futures run deep, and an overflow aborts the whole binary.
+pub const BIG_STACK: usize = 16 << 20;
+
+/// Run `test` on a thread with [`BIG_STACK`], on a multi-thread runtime
+/// whose workers (`gateway-test-worker`) have it too.
+pub fn big_stack<F, Fut>(test: F)
+where
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: Future<Output = ()>,
+{
+    let thread = std::thread::Builder::new()
+        .name("gateway-test".to_owned())
+        .stack_size(BIG_STACK)
+        .spawn(move || {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(4)
+                .thread_stack_size(BIG_STACK)
+                .thread_name("gateway-test-worker")
+                .enable_all()
+                .build()
+                .expect("a runtime");
+            runtime.block_on(test());
+        })
+        .expect("the test thread starts");
+    if let Err(panic) = thread.join() {
+        std::panic::resume_unwind(panic);
     }
 }
