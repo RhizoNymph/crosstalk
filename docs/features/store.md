@@ -86,6 +86,16 @@ a deployment needs TLS, add sqlx's `tls-rustls-ring-webpki` (or
 `-native-roots`) feature. That matches the UI's rustls 0.23.45 on ring, and
 needs no other change here.
 
+### TCP_NODELAY (vendored sqlx-core)
+
+sqlx-core 0.9.0 no longer sets `TCP_NODELAY` on its sockets (0.8.x did).
+Without it, any message larger than one TCP segment, which includes most
+of the stores' JSON rows, stalls on Nagle's algorithm and the server's
+delayed ACK. Against node0 an 8 KB statement took 212 ms instead of 14 ms.
+The workspace therefore patches sqlx-core with `vendor/sqlx-core`, which is
+0.9.0 with that one call restored (`vendor/README.md`). Every crate that
+reaches Postgres through sqlx, the gateway included, gets it.
+
 ## Data and control flow
 
 ### Configuration and connect
@@ -383,6 +393,8 @@ checks still run.
 - `TestDb` exists only on a multi-threaded runtime, so its `Drop` can always
   run teardown.
 - No `unwrap` or `expect` outside tests; `unsafe` is forbidden workspace-wide.
+- Every TCP connection to Postgres has `TCP_NODELAY` set (the vendored
+  sqlx-core); `tests/postgres/nodelay.rs` fails without it.
 
 ## Files
 
@@ -400,6 +412,8 @@ checks still run.
 | `crates/store/src/test_db.rs` | Test database harness | `TestDb`, `TestDbName`, `TestDbError`, `RuntimeProblem`, `TEST_DB_PREFIX` |
 | `crates/store/tests/postgres/main.rs` | Gated integration tests: shared helpers and the `Failure` type | — |
 | `crates/store/tests/postgres/{harness,migrations,extensions,retry,connect}.rs` | Isolation and teardown; per-layer migrations; extensions; retries; connect | — |
+| `crates/store/tests/postgres/nodelay.rs` | A statement larger than one TCP segment costs about one round trip | — |
+| `vendor/sqlx-core/`, `vendor/README.md` | sqlx-core 0.9.0 with `TCP_NODELAY` restored, via `[patch.crates-io]` | — |
 | `crates/store/tests/fixtures/{alpha,beta,search}/` | Fixture migration directories. alpha and beta share version 1 and table `items`; search uses `vector` and `gin_trgm_ops` | — |
 | `scripts/test-db.sh` | Disposable Postgres 18 + pgvector for the gated tests | — |
 

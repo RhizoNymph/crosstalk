@@ -10,6 +10,7 @@ mod connect;
 mod extensions;
 mod harness;
 mod migrations;
+mod nodelay;
 mod retry;
 
 use crosstalk_store::{StoreError, TestDb, TestDbError};
