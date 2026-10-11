@@ -561,7 +561,15 @@ pub async fn outage(
     fresh.settled(db, "the drain after the outage").await;
     let spool = fresh.running.health().spool.expect("a spool");
     assert_eq!(spool.state, "direct");
-    assert_eq!(spool.drained, spooled, "{spool:?}");
+    // Each record drained once: the captures recovered from disk, and
+    // whatever the restarted process spooled itself before its gate opened
+    // (recovery relays a store outbox row the stopped process left behind
+    // through the spool). The bus log holds each capture once (`finish`).
+    assert_eq!(
+        spool.drained,
+        spooled + spool.appended,
+        "every record drained exactly once: {spool:?}"
+    );
     fresh
 }
 
